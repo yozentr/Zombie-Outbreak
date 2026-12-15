@@ -54,6 +54,11 @@ jobs:
           restore-keys: |
             buildozer-${{ runner.os }}-
 
+      - name: Drop stale native build tree
+        # The build used to run with p4a master (Python 3.14). Cached recipe
+        # builds from that toolchain cannot be reused with Python 3.11.
+        run: rm -rf .buildozer/android/platform/build-*
+
       - name: Build APK
         run: buildozer -v android debug
 
