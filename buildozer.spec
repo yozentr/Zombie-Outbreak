@@ -42,7 +42,9 @@ android.presplash_color = #3D7C39
 
 android.permissions = android.permission.WAKE_LOCK
 android.api = 34
-android.minapi = 24
+# p4a refuses to package an APK whose minSdk differs from the NDK API the
+# native distribution was compiled against, so both are 21 (Android 5.0).
+android.minapi = 21
 android.ndk = 25b
 android.ndk_api = 21
 android.archs = arm64-v8a, armeabi-v7a
