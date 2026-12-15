@@ -38,7 +38,11 @@ jobs:
       - name: Install buildozer
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --upgrade buildozer cython
+          python -m pip install "buildozer==1.6.0" cython
+          # buildozer 1.6.0 tries to install prerelease build-tools (38.0.0rc1)
+          # that sdkmanager cannot resolve, which aborts the build at the aidl
+          # check. Use the newest stable build-tools instead.
+          python tools/patch_buildozer_sdk.py
 
       - name: Cache buildozer / Android SDK
         uses: actions/cache@v4
