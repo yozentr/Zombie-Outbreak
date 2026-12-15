@@ -10,6 +10,7 @@ from __future__ import annotations
 import array
 import math
 import random
+from pathlib import Path
 from typing import Iterable
 
 import pygame
@@ -20,6 +21,11 @@ from . import settings as S
 # ---------------------------------------------------------------------------
 # Fonts
 # ---------------------------------------------------------------------------
+# Bundled so Android (which has none of the desktop fonts) keeps the crisp
+# monospace look and full Cyrillic coverage.
+BUNDLED_FONT = Path(__file__).resolve().parent / "fonts" / "DejaVuSansMono.ttf"
+
+
 def load_font(size: int, bold: bool = False) -> pygame.font.Font:
     """Return a crisp (non-antialiased) monospace font with Cyrillic glyphs."""
     candidates = ("consolas", "couriernew", "dejavusansmono", "liberationmono")
@@ -29,6 +35,13 @@ def load_font(size: int, bold: bool = False) -> pygame.font.Font:
             font = pygame.font.Font(path, size)
             font.set_bold(bold)
             return font
+    if BUNDLED_FONT.is_file():
+        try:
+            font = pygame.font.Font(str(BUNDLED_FONT), size)
+            font.set_bold(bold)
+            return font
+        except (OSError, pygame.error):
+            pass
     font = pygame.font.Font(None, size)
     font.set_bold(bold)
     return font

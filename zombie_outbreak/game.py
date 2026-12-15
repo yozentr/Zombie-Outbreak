@@ -6,11 +6,11 @@ import json
 import math
 import os
 import random
-from pathlib import Path
 
 import pygame
 
 from . import assets
+from . import device
 from . import settings as S
 from .entities import (
     Artifact,
@@ -46,14 +46,21 @@ class Game:
         pygame.mixer.pre_init(22050, -16, 1, 256)
         pygame.init()
         pygame.display.set_caption(S.GAME_TITLE)
-        self.screen = pygame.display.set_mode((S.WINDOW_W, S.WINDOW_H))
+        self.screen = self._open_display()
+        # The game always renders at 1280x720 and is letterboxed into the real
+        # display, so phones with unusual aspect ratios keep the right shape.
+        self.display_rect = self._fit_display(self.screen.get_size())
         self.canvas = pygame.Surface((S.VIEW_W, S.VIEW_H))
         self.clock = pygame.time.Clock()
         self.fonts = assets.Fonts()
         self.sprites = assets.Sprites()
         self.sounds = assets.SoundBank()
-        pygame.display.set_icon(assets.make_icon())
-        pygame.mouse.set_visible(False)
+        try:
+            pygame.display.set_icon(assets.make_icon())
+        except pygame.error:
+            pass
+        if not device.IS_ANDROID:
+            pygame.mouse.set_visible(False)
 
         self.running = True
         self.state = self.STATE_MENU
@@ -61,7 +68,7 @@ class Game:
         self.mouse_screen = pygame.Vector2(S.VIEW_W / 2, S.VIEW_H / 2)
         self.mouse_world = pygame.Vector2()
         self.rng = random.Random()
-        self.save_path = Path(__file__).resolve().parent.parent / "save.json"
+        self.save_path = device.save_path()
         self.best_score = 0
         self.best_wave = 0
         self._load_save()
@@ -108,7 +115,8 @@ class Game:
         self.pause_resume_button = pygame.Rect(220, 150, 200, 26)
         self.pause_menu_button = pygame.Rect(220, 182, 200, 26)
         self.pause_sound_button = pygame.Rect(220, 214, 200, 26)
-        self.mobile_controls = False
+        # Phones have no keyboard, so the on-screen sticks start enabled there.
+        self.mobile_controls = device.IS_ANDROID
         self.left_stick_centre = pygame.Vector2(S.MOBILE_LEFT_STICK)
         self.right_stick_centre = pygame.Vector2(S.MOBILE_RIGHT_STICK)
         self.mobile_dash_centre = pygame.Vector2(S.MOBILE_DASH_BUTTON)
@@ -129,6 +137,30 @@ class Game:
     # ------------------------------------------------------------------
     # Setup / persistence
     # ------------------------------------------------------------------
+    @staticmethod
+    def _open_display() -> pygame.Surface:
+        """Open a windowed desktop screen or a fullscreen phone screen."""
+        if device.IS_ANDROID:
+            try:
+                return pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+            except pygame.error:
+                pass
+        return pygame.display.set_mode((S.WINDOW_W, S.WINDOW_H))
+
+    @staticmethod
+    def _fit_display(size: tuple[int, int]) -> pygame.Rect:
+        """Largest 16:9 rectangle centred inside *size* (letterboxing)."""
+        width, height = size
+        scale = min(width / S.WINDOW_W, height / S.WINDOW_H)
+        scaled_w = max(1, min(width, int(S.WINDOW_W * scale)))
+        scaled_h = max(1, min(height, S.WINDOW_H * scale))
+        return pygame.Rect(
+            (width - scaled_w) // 2,
+            (height - scaled_h) // 2,
+            scaled_w,
+            scaled_h,
+        )
+
     def _build_overlays(self) -> None:
         self.vignette = pygame.Surface((S.VIEW_W, S.VIEW_H), pygame.SRCALPHA)
         for i in range(28):
@@ -689,7 +721,7 @@ class Game:
                 if self.state == self.STATE_PLAYING and not self.mobile_controls:
                     self.player.throw_bomb(self)
             elif event.type == pygame.FINGERDOWN:
-                pos = pygame.Vector2(event.x * S.VIEW_W, event.y * S.VIEW_H)
+                pos = self._finger_pos(event)
                 if self.state == self.STATE_MENU:
                     if self.mobile_button.collidepoint(pos):
                         self._toggle_mobile_controls()
@@ -712,10 +744,14 @@ class Game:
                     self._go_to_menu()
             elif event.type == pygame.FINGERMOTION:
                 if self.state == self.STATE_PLAYING and self.mobile_controls:
-                    pos = pygame.Vector2(event.x * S.VIEW_W, event.y * S.VIEW_H)
-                    self._mobile_pointer_move(pos, event.finger_id)
+                    self._mobile_pointer_move(self._finger_pos(event), event.finger_id)
             elif event.type == pygame.FINGERUP:
                 self._mobile_pointer_up(event.finger_id)
+
+    @staticmethod
+    def _is_back_key(key: int) -> bool:
+        """Esc on desktop, the hardware back button on Android."""
+        return key == pygame.K_ESCAPE or key == getattr(pygame, "K_AC_BACK", -1)
 
     def _handle_key(self, key: int) -> None:
         if key == pygame.K_m:
@@ -725,10 +761,10 @@ class Game:
         if self.state == self.STATE_MENU:
             if key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
                 self.new_game()
-            elif key == pygame.K_ESCAPE:
+            elif self._is_back_key(key):
                 self.running = False
         elif self.state == self.STATE_PLAYING:
-            if key in (pygame.K_ESCAPE, pygame.K_p):
+            if key == pygame.K_p or self._is_back_key(key):
                 self._pause_game()
             elif self.mobile_controls:
                 # Keyboard combat controls are off while the on-screen
@@ -744,7 +780,7 @@ class Game:
                 )
                 self.player.start_dash(self, move)
         elif self.state == self.STATE_PAUSED:
-            if key in (pygame.K_ESCAPE, pygame.K_p):
+            if key == pygame.K_p or self._is_back_key(key):
                 self.state = self.paused_from
             elif key == pygame.K_q:
                 self._go_to_menu()
@@ -756,17 +792,18 @@ class Game:
                 pygame.K_SPACE,
             ):
                 self.new_game()
-            elif key == pygame.K_ESCAPE:
+            elif self._is_back_key(key):
                 self._go_to_menu()
         elif self.state == self.STATE_VICTORY:
-            if key in (pygame.K_ESCAPE, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+            if self._is_back_key(key) or key in (
+                pygame.K_RETURN,
+                pygame.K_KP_ENTER,
+                pygame.K_SPACE,
+            ):
                 self._go_to_menu()
 
     def _update_mouse(self) -> None:
-        mx, my = pygame.mouse.get_pos()
-        sw, sh = self.screen.get_size()
-        self.mouse_screen.x = mx * S.VIEW_W / max(1, sw)
-        self.mouse_screen.y = my * S.VIEW_H / max(1, sh)
+        self.mouse_screen.update(self._view_pos(pygame.mouse.get_pos()))
         self.mouse_screen.x = max(0, min(S.VIEW_W - 1, self.mouse_screen.x))
         self.mouse_screen.y = max(0, min(S.VIEW_H - 1, self.mouse_screen.y))
         self.mouse_world = self.camera.screen_to_world(self.mouse_screen.x, self.mouse_screen.y)
@@ -775,11 +812,17 @@ class Game:
     # On-screen (mobile) controls
     # ------------------------------------------------------------------
     def _view_pos(self, window_pos: tuple[int, int]) -> pygame.Vector2:
-        sw, sh = self.screen.get_size()
+        """Convert display pixels to the 640x360 game view, honouring bars."""
+        rect = self.display_rect
         return pygame.Vector2(
-            window_pos[0] * S.VIEW_W / max(1, sw),
-            window_pos[1] * S.VIEW_H / max(1, sh),
+            (window_pos[0] - rect.x) * S.VIEW_W / max(1, rect.width),
+            (window_pos[1] - rect.y) * S.VIEW_H / max(1, rect.height),
         )
+
+    def _finger_pos(self, event: pygame.event.Event) -> pygame.Vector2:
+        """Normalised touch coordinates -> 640x360 game view coordinates."""
+        width, height = self.screen.get_size()
+        return self._view_pos((event.x * width, event.y * height))
 
     def _reset_mobile_sticks(self) -> None:
         self.move_stick_active = False
@@ -911,7 +954,9 @@ class Game:
             and not self.mobile_controls
         ):
             self._draw_crosshair()
-        pygame.transform.scale(self.canvas, self.screen.get_size(), self.screen)
+        if self.display_rect.size != self.screen.get_size():
+            self.screen.fill((0, 0, 0))
+        pygame.transform.scale(self.canvas, self.display_rect.size, self.screen.subsurface(self.display_rect))
 
     def _draw_scene(self) -> None:
         self.world.draw_ground(self.canvas, self.camera)
@@ -1479,23 +1524,36 @@ class Game:
         panel = pygame.Rect(92, 158, 456, 100)
         self._draw_panel(panel, fill=(14, 22, 18), border=(82, 101, 79), alpha=232)
         self._text("УПРАВЛЕНИЕ", self.fonts.small, (218, 214, 180), (S.VIEW_W / 2, 166), "midtop")
-        controls_left = (
-            "WASD / СТРЕЛКИ   ДВИЖЕНИЕ",
-            "МЫШЬ             ПРИЦЕЛ",
-            "ЛКМ              СТРЕЛЬБА",
-        )
-        controls_right = (
-            "R                 ПЕРЕЗАРЯДКА",
-            "SPACE             РЫВОК",
-            "P / ESC           ПАУЗА",
-        )
+        if self.mobile_controls:
+            controls_left = (
+                "СИНИЙ ДЖОЙСТИК   ХОДЬБА",
+                "КРАСНЫЙ ДЖОЙСТИК ОГОНЬ",
+                "ПЕРЕЗАРЯДКА      КНОПКА",
+            )
+            controls_right = (
+                "РЫВОК / БОМБА    КНОПКИ",
+                "ПАУЗА            КНОПКА",
+                "НАЗАД            ПАУЗА",
+            )
+        else:
+            controls_left = (
+                "WASD / СТРЕЛКИ   ДВИЖЕНИЕ",
+                "МЫШЬ             ПРИЦЕЛ",
+                "ЛКМ              СТРЕЛЬБА",
+            )
+            controls_right = (
+                "R                 ПЕРЕЗАРЯДКА",
+                "SPACE             РЫВОК",
+                "P / ESC           ПАУЗА",
+            )
         for i, line in enumerate(controls_left):
             self._text(line, self.fonts.small, (194, 198, 170), (panel.x + 27, 190 + i * 24))
         for i, line in enumerate(controls_right):
             self._text(line, self.fonts.small, (194, 198, 170), (panel.x + 244, 190 + i * 24))
 
         pulse = (233, 201, 105) if int(self.elapsed * 2.4) % 2 == 0 else (194, 176, 123)
-        self._text("ENTER / ЛКМ — НАЧАТЬ ИГРУ", self.fonts.medium, pulse, (S.VIEW_W / 2, 302), "midtop")
+        start_hint = "КОСНИСЬ ЭКРАНА — НАЧАТЬ ИГРУ" if self.mobile_controls else "ENTER / ЛКМ — НАЧАТЬ ИГРУ"
+        self._text(start_hint, self.fonts.medium, pulse, (S.VIEW_W / 2, 302), "midtop")
         pygame.draw.rect(self.canvas, (84, 98, 72), self.menu_button, 1)
         self._text(
             f"РЕКОРД: {self.best_score:06d}   •   ЛУЧШАЯ ВОЛНА: {self.best_wave}",

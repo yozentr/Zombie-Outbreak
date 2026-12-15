@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Local records (created at runtime)
+save.json
+
+# Buildozer / Android build output
+.buildozer/
+bin/
+*.apk
+*.aab
+
+# Local virtual environments
+.venv/
+venv/
