@@ -11,6 +11,7 @@ import pygame
 
 from . import assets
 from . import device
+from . import diagnostics
 from . import settings as S
 from .entities import (
     Artifact,
@@ -43,6 +44,7 @@ class Game:
         # would also fake a single mouse pointer and both joysticks could not
         # be held at the same time.
         os.environ.setdefault("SDL_TOUCH_MOUSE_EVENTS", "0")
+        diagnostics.stage("pygame.init")
         pygame.mixer.pre_init(22050, -16, 1, 256)
         pygame.init()
         pygame.display.set_caption(S.GAME_TITLE)
@@ -50,11 +52,20 @@ class Game:
         # The game always renders at 1280x720 and is letterboxed into the real
         # display, so phones with unusual aspect ratios keep the right shape.
         self.display_rect = self._fit_display(self.screen.get_size())
+        diagnostics.info(
+            "display",
+            f"{self.screen.get_size()} driver={pygame.display.get_driver()}",
+        )
+        diagnostics.info("mixer", pygame.mixer.get_init())
+        diagnostics.stage("display", self.screen)
         self.canvas = pygame.Surface((S.VIEW_W, S.VIEW_H))
         self.clock = pygame.time.Clock()
         self.fonts = assets.Fonts()
+        diagnostics.stage("fonts", self.screen)
         self.sprites = assets.Sprites()
+        diagnostics.stage("sprites", self.screen)
         self.sounds = assets.SoundBank()
+        diagnostics.stage("sounds", self.screen)
         try:
             pygame.display.set_icon(assets.make_icon())
         except pygame.error:
@@ -69,9 +80,16 @@ class Game:
         self.mouse_world = pygame.Vector2()
         self.rng = random.Random()
         self.save_path = device.save_path()
+        diagnostics.info("save", self.save_path)
+        # When the previous session died without reaching a clean exit (native
+        # crash, OOM kill) this carries the last recorded stage to the menu.
+        self.startup_report = (
+            diagnostics.previous_failure() if diagnostics.DIAGNOSTIC_MODE else None
+        )
         self.best_score = 0
         self.best_wave = 0
         self._load_save()
+        diagnostics.stage("save", self.screen)
 
         self.world: World
         self.player: Player
@@ -132,7 +150,9 @@ class Game:
         self.move_stick_vec = pygame.Vector2()
         self.aim_stick_vec = pygame.Vector2()
         self._build_overlays()
+        diagnostics.stage("overlays", self.screen)
         self._reset_scene()
+        diagnostics.stage("world", self.screen)
 
     # ------------------------------------------------------------------
     # Setup / persistence
@@ -142,7 +162,11 @@ class Game:
         """Open a windowed desktop screen or a fullscreen phone screen."""
         if device.IS_ANDROID:
             try:
-                return pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+                screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+                # Some drivers report a 0x0 surface when the requested mode is
+                # unsupported; fall back instead of letterboxing into nothing.
+                if screen.get_width() > 0 and screen.get_height() > 0:
+                    return screen
             except pygame.error:
                 pass
         return pygame.display.set_mode((S.WINDOW_W, S.WINDOW_H))
@@ -282,6 +306,7 @@ class Game:
     # Main loop
     # ------------------------------------------------------------------
     def run(self) -> None:
+        diagnostics.stage("running", self.screen)
         try:
             while self.running:
                 dt = min(0.05, self.clock.tick(S.FPS) / 1000.0)
@@ -1565,12 +1590,20 @@ class Game:
         self._draw_mobile_menu_toggle()
         self._draw_menu_toggle("M", "ЗВУК", self.sounds.enabled, self.sound_button)
         self._text(
-            "version 1.0",
+            f"version {S.GAME_VERSION}",
             self.fonts.tiny,
             (127, 143, 122),
             (S.VIEW_W - 10, S.VIEW_H - 10),
             "bottomright",
         )
+        if self.startup_report:
+            self._text(
+                self.startup_report[:118],
+                self.fonts.tiny,
+                (236, 122, 100),
+                (10, S.VIEW_H - 10),
+                "bottomleft",
+            )
         if not self.mobile_controls:
             self._draw_crosshair()
 

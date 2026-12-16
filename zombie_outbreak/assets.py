@@ -15,6 +15,7 @@ from typing import Iterable
 
 import pygame
 
+from . import device
 from . import settings as S
 
 
@@ -28,13 +29,16 @@ BUNDLED_FONT = Path(__file__).resolve().parent / "fonts" / "DejaVuSansMono.ttf"
 
 def load_font(size: int, bold: bool = False) -> pygame.font.Font:
     """Return a crisp (non-antialiased) monospace font with Cyrillic glyphs."""
-    candidates = ("consolas", "couriernew", "dejavusansmono", "liberationmono")
-    for name in candidates:
-        path = pygame.font.match_font(name, bold=bold)
-        if path:
-            font = pygame.font.Font(path, size)
-            font.set_bold(bold)
-            return font
+    # On Android pygame would shell out to `fc-list` for every system font
+    # lookup, and the phone fonts have no Cyrillic glyphs anyway, so the
+    # bundled face is both faster and the only complete one.
+    if not device.IS_ANDROID:
+        for name in ("consolas", "couriernew", "dejavusansmono", "liberationmono"):
+            path = pygame.font.match_font(name, bold=bold)
+            if path:
+                font = pygame.font.Font(path, size)
+                font.set_bold(bold)
+                return font
     if BUNDLED_FONT.is_file():
         try:
             font = pygame.font.Font(str(BUNDLED_FONT), size)

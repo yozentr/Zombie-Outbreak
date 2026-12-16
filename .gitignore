@@ -4,6 +4,7 @@ __pycache__/
 
 # Local records (created at runtime)
 save.json
+*.log
 
 # Buildozer / Android build output
 .buildozer/

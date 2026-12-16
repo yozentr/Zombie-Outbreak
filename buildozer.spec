@@ -7,7 +7,7 @@ title = Zombie Outbreak
 package.name = zombieoutbreak
 package.domain = org.zombieoutbreak
 
-version = 1.0.0
+version = 1.0.1
 
 # ---------------------------------------------------------------------------
 # Sources
@@ -16,7 +16,7 @@ source.dir = .
 source.include_exts = py,png,jpg,json,ttf
 # Nothing below is needed inside the APK.
 source.exclude_dirs = .git,__pycache__,tools,bin,.buildozer,p4a-recipes
-source.exclude_patterns = save.json,*.pyc,game*.png,menu_check.png,death_check.png,gameover_check.png,sprites_check.png,sprite_zoom*.png
+source.exclude_patterns = save.json,zombie_diagnostics.log,*.log,*.pyc,game*.png,menu_check.png,death_check.png,gameover_check.png,sprites_check.png,sprite_zoom*.png
 
 # ---------------------------------------------------------------------------
 # Python dependencies (python-for-android recipes)

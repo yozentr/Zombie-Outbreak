@@ -110,6 +110,32 @@ buildozer -v android release
   «ПРОДОЛЖИТЬ», «В ГЛАВНОЕ МЕНЮ», «ЗВУК».
 - Системная кнопка «Назад» дублирует `Esc`.
 
+## Если игра вылетает при запуске
+
+Начиная с версии 1.0.1 Android-сборка сама подсказывает, где она упала:
+
+- **Красный экран «ZOMBIE OUTBREAK - startup error»** — в приложении произошла
+  ошибка Python. На экране виден traceback и путь к логу `zombie_diagnostics.log`.
+  Сфотографируйте экран и пришлите текст.
+- **Надпись внизу слева в главном меню «прошлый запуск: <этап>»** — процесс
+  оборвался на уровне нативной библиотеки (например, при инициализации
+  дисплея или звука). Показывает последний пройденный этап: `pygame.init`,
+  `display`, `fonts`, `sprites`, `sounds`, `save`, `overlays`, `world`,
+  `game loop`.
+- Каждый этап на диагностической сборке кратко подсвечивается на экране при
+  старте (0,35 с) — в `main.py` и `zombie_outbreak/game.py` это вызовы
+  `diagnostics.stage(...)`.
+
+Подробный лог без экрана, если есть USB-отладка:
+
+```
+adb logcat -s python:V
+adb exec-out run-as org.zombieoutbreak.zombieoutbreak cat files/zombie_diagnostics.log
+```
+
+Когда причина вылета найдена, диагностический режим можно отключить:
+`DIAGNOSTIC_MODE = False` в `zombie_outbreak/diagnostics.py`.
+
 ## Частые вопросы
 
 **APK не устанавливается.** Проверьте, что скачался файл из `bin/*.apk`
@@ -142,5 +168,6 @@ buildozer -v android release
 | `build_assets/icon.png` | иконка приложения 512×512 |
 | `build_assets/presplash.png` | заставка 1280×720 |
 | `zombie_outbreak/device.py` | определение Android, путь для сохранений |
+| `zombie_outbreak/diagnostics.py` | лог этапов запуска, экран ошибки, отчёт о прошлом вылете |
 | `zombie_outbreak/fonts/DejaVuSansMono.ttf` | встроенный шрифт с кириллицей |
 | `tools/make_android_assets.py` | генерация иконки и заставки |
