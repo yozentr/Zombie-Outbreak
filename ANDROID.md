@@ -112,7 +112,12 @@ buildozer -v android release
 
 ## Если игра вылетает при запуске
 
-Начиная с версии 1.0.1 Android-сборка сама подсказывает, где она упала:
+Начиная с версии 1.0.1 Android-сборка сама подсказывает, где она упала.
+Версия 1.0.2 исправляет найденную причину вылета на Android: в сборке pygame
+для `surface.so` не были скомпилированы SIMD-файлы блиттеров
+(`simd_blitters_sse2.c`, `simd_blitters_avx2.c`), и Android-линкер не загружал
+модуль (`dlopen failed: failed to link surface.so`). Исправление — в
+`p4a-recipes/pygame/__init__.py`.
 
 - **Красный экран «ZOMBIE OUTBREAK - startup error»** — в приложении произошла
   ошибка Python. На экране виден traceback и путь к логу `zombie_diagnostics.log`.

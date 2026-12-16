@@ -6,7 +6,7 @@ from __future__ import annotations
 # Display / simulation
 # ---------------------------------------------------------------------------
 GAME_TITLE = "Zombie Outbreak"
-GAME_VERSION = "1.0.1"
+GAME_VERSION = "1.0.2"
 WINDOW_W = 1280
 WINDOW_H = 720
 SCALE = 2                    # every game pixel is drawn as 2x2 screen pixels

@@ -58,6 +58,10 @@ class Game:
         )
         diagnostics.info("mixer", pygame.mixer.get_init())
         diagnostics.stage("display", self.screen)
+        self.startup_report = (
+            diagnostics.previous_failure() if diagnostics.DIAGNOSTIC_MODE else None
+        )
+        diagnostics.show_previous(self.screen)
         self.canvas = pygame.Surface((S.VIEW_W, S.VIEW_H))
         self.clock = pygame.time.Clock()
         self.fonts = assets.Fonts()
@@ -83,9 +87,6 @@ class Game:
         diagnostics.info("save", self.save_path)
         # When the previous session died without reaching a clean exit (native
         # crash, OOM kill) this carries the last recorded stage to the menu.
-        self.startup_report = (
-            diagnostics.previous_failure() if diagnostics.DIAGNOSTIC_MODE else None
-        )
         self.best_score = 0
         self.best_wave = 0
         self._load_save()

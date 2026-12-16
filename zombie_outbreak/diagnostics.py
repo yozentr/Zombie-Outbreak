@@ -220,6 +220,33 @@ def stage(name: str, surface=None) -> None:
         pass
 
 
+def show_previous(surface=None, seconds: float = 1.5) -> None:
+    """Paint the previous-session report before any risky init stage.
+
+    If the game dies again while loading fonts, sprites or sounds, the main
+    menu is never drawn; showing the report right after the display opens
+    keeps the last recorded stage visible on the next launch.
+    """
+    report = _PREVIOUS
+    if not DIAGNOSTIC_MODE or not report or surface is None:
+        return
+    try:
+        import pygame
+
+        width, height = surface.get_size()
+        surface.fill((12, 14, 12))
+        font = pygame.font.Font(None, max(18, height // 18))
+        small = pygame.font.Font(None, max(14, height // 28))
+        title = font.render("прошлый запуск не завершился", True, (255, 210, 190))
+        surface.blit(title, (16, height // 2 - 40))
+        label = small.render(report, True, (238, 238, 222))
+        surface.blit(label, (16, height // 2))
+        pygame.display.flip()
+        pygame.time.wait(int(seconds * 1000))
+    except Exception:  # noqa: BLE001 - diagnostics must never break the game
+        pass
+
+
 def info(label: str, value: object) -> None:
     """Log a one-off environment fact (versions, display size, drivers)."""
     _write("INFO", f"{label}: {value}")

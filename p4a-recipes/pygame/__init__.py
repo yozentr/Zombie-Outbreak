@@ -1,15 +1,22 @@
-"""pygame 2.4.0 recipe for Android, patched for the Python 3.11 header layout.
+"""pygame 2.4.0 recipe for Android.
 
-python-for-android ships a pygame 2.1.0 recipe and p4a 2024.01.21 builds
-Python 3.11.5. The C sources generated in pygame releases up to 2.4.0 include
-``longintrepr.h`` directly, but CPython 3.11 moved that header to
-``cpython/longintrepr.h``, so compilation aborts with::
+Two bugs are patched here on top of the upstream tarball:
 
-    src_c/_sdl2/sdl2.c: fatal error: 'longintrepr.h' file not found
+1. ``buildconfig/Setup.Android.SDL2.in`` omits the SIMD blitter sources from
+   the ``surface`` extension. ``alphablit.c`` unconditionally references
+   those symbols (NEON via sse2neon on arm64, stubs for AVX2), so the built
+   ``surface.so`` has undefined symbols and Android's linker rejects it with
+   ``dlopen failed: failed to link surface.so``. Every pygame module that
+   touches a Surface then fails to import.
 
-pygame 2.4.0 itself supports Python 3.11; only the include path needs fixing.
-This recipe mirrors p4a's built-in pygame recipe and rewrites that include
-after unpacking the sources.
+2. The C sources generated in pygame releases up to 2.4.0 include
+   ``longintrepr.h`` directly, but CPython 3.11 moved that header to
+   ``cpython/longintrepr.h``, so compilation aborts with::
+
+       src_c/_sdl2/sdl2.c: fatal error: 'longintrepr.h' file not found
+
+   pygame 2.4.0 itself supports Python 3.11; only the include path needs
+   fixing.
 """
 
 import os
@@ -34,6 +41,21 @@ class Pygame2Recipe(CompiledComponentsPythonRecipe):
         super().prebuild_arch(arch)
         with current_directory(self.get_build_dir(arch.arch)):
             setup_template = open(join("buildconfig", "Setup.Android.SDL2.in")).read()
+            old_surface = (
+                "surface src_c/surface.c src_c/alphablit.c "
+                "src_c/surface_fill.c $(SDL) $(DEBUG)"
+            )
+            new_surface = (
+                "surface src_c/surface.c src_c/alphablit.c "
+                "src_c/surface_fill.c src_c/simd_blitters_sse2.c "
+                "src_c/simd_blitters_avx2.c $(SDL) $(DEBUG)"
+            )
+            if old_surface not in setup_template:
+                raise RuntimeError(
+                    "Setup.Android.SDL2.in no longer has the expected surface line; "
+                    "update the pygame recipe"
+                )
+            setup_template = setup_template.replace(old_surface, new_surface)
             env = self.get_recipe_env(arch)
             env["ANDROID_ROOT"] = join(self.ctx.ndk.sysroot, "usr")
 
