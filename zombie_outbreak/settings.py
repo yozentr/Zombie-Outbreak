@@ -6,7 +6,7 @@ from __future__ import annotations
 # Display / simulation
 # ---------------------------------------------------------------------------
 GAME_TITLE = "Zombie Outbreak"
-GAME_VERSION = "1.1.0"
+GAME_VERSION = "1.1.1"
 WINDOW_W = 1280
 WINDOW_H = 720
 SCALE = 2                    # every game pixel is drawn as 2x2 screen pixels
@@ -48,6 +48,8 @@ ZOMBIE_TYPES = {
         "shirt": (91, 74, 94),
         "eye": (255, 89, 78),
     },
+    # Runner: fast ranged zombie that stops at 80 px and throws small spears
+    # at the survivor from up to 100 px instead of biting in melee.
     "runner": {
         "health": 24,
         "speed": 82.0,
@@ -143,6 +145,14 @@ ELITE_SHOOT_RANGE = 200.0
 ELITE_BULLET_SPEED = 330.0
 ELITE_BULLET_DAMAGE = 15
 ELITE_BULLET_LIFE = 1.4
+
+# Fast runner zombies hurl small spears instead of fighting in melee.  They
+# advance to RUNNER_KEEP_DISTANCE and can strike from RUNNER_THROW_RANGE.
+RUNNER_THROW_RANGE = 100.0
+RUNNER_KEEP_DISTANCE = 80.0
+RUNNER_THROW_INTERVAL = 1.2
+RUNNER_SPEAR_SPEED = 260.0
+RUNNER_SPEAR_LIFE = 1.2
 
 # Purple/green dart zombies with a blowpipe.
 DART_START_WAVE = 9

@@ -542,6 +542,116 @@ class EnemyDart:
         canvas.fill((196, 248, 125), (int(sx) - 1, int(sy) - 1, 2, 2))
 
 
+class EnemySpear:
+    """A short spear thrown by runner zombies; unlike darts it has no poison."""
+
+    def __init__(
+        self, pos: pygame.Vector2, velocity: pygame.Vector2, damage: int
+    ) -> None:
+        self.pos = pos.copy()
+        self.prev_pos = pos.copy()
+        self.velocity = velocity.copy()
+        self.damage = damage
+        self.life = S.RUNNER_SPEAR_LIFE
+        self.alive = True
+
+    def update(self, dt: float, game: Game) -> None:
+        if not self.alive:
+            return
+        self.prev_pos = self.pos.copy()
+        self.pos += self.velocity * dt
+        self.life -= dt
+        if self.life <= 0:
+            self.alive = False
+            return
+        if not (0 <= self.pos.x <= S.WORLD_W and 0 <= self.pos.y <= S.WORLD_H):
+            self.alive = False
+            return
+
+        for tree in game.world.trees:
+            if tree.health <= 0:
+                continue
+            if tree.pos.distance_squared_to(self.pos) < (S.TREE_HIT_RADIUS + 2) ** 2:
+                game.particles.emit_leaves(self.pos, 2)
+                self.alive = False
+                return
+            canopy_centre = tree.pos + pygame.Vector2(0, -50)
+            if canopy_centre.distance_squared_to(self.pos) < (24 + 2) ** 2:
+                game.particles.emit_leaves(self.pos, 2)
+                self.alive = False
+                return
+
+        for rock in game.world.rocks:
+            if rock.pos.distance_squared_to(self.pos) < (rock.radius + 2) ** 2:
+                game.particles.emit_sparks(self.pos, 3)
+                self.alive = False
+                return
+
+        player = game.player
+        if player.alive and player.pos.distance_squared_to(self.pos) < (player.radius + 2) ** 2:
+            self.alive = False
+            player.take_damage(self.damage, self.prev_pos, game)
+
+    def draw(self, canvas: pygame.Surface, camera: Camera) -> None:
+        if not self.alive:
+            return
+        sx, sy = camera.world_to_screen(self.pos.x, self.pos.y)
+        if not camera.visible(sx, sy, 14):
+            return
+        direction = self.velocity.normalize()
+        side = pygame.Vector2(-direction.y, direction.x)
+        # Shaft, dark iron head and a bright glint so the spear reads as a
+        # chunky projectile at a glance, distinct from the purple blowdarts.
+        tail = pygame.Vector2(sx, sy) - direction * 7
+        head = pygame.Vector2(sx, sy) + direction * 5
+        pygame.draw.line(
+            canvas,
+            (42, 32, 25),
+            (int(tail.x), int(tail.y)),
+            (int(head.x), int(head.y)),
+            4,
+        )
+        pygame.draw.line(
+            canvas,
+            (165, 116, 66),
+            (int(tail.x), int(tail.y)),
+            (int(head.x), int(head.y)),
+            2,
+        )
+        pygame.draw.line(
+            canvas,
+            (207, 159, 97),
+            (int(tail.x + side.x), int(tail.y + side.y)),
+            (int(head.x + side.x), int(head.y + side.y)),
+            1,
+        )
+        tip = head + direction * 5
+        tip_left = head + side * 3
+        tip_right = head - side * 3
+        pygame.draw.polygon(
+            canvas,
+            (52, 51, 54),
+            [
+                (int(tip.x + direction.x * 1), int(tip.y + direction.y * 1)),
+                (int(tip_left.x - direction.x), int(tip_left.y - direction.y)),
+                (int(tip_right.x - direction.x), int(tip_right.y - direction.y)),
+            ],
+        )
+        pygame.draw.polygon(
+            canvas,
+            (192, 198, 196),
+            [
+                (int(tip.x), int(tip.y)),
+                (int(tip_left.x), int(tip_left.y)),
+                (int(tip_right.x), int(tip_right.y)),
+            ],
+        )
+        canvas.fill(
+            (238, 241, 228),
+            (int(tip.x) - 1, int(tip.y) - 1, 2, 2),
+        )
+
+
 # ---------------------------------------------------------------------------
 # Player
 # ---------------------------------------------------------------------------
@@ -971,6 +1081,9 @@ class Zombie:
             # Ranged darters hold position at their firing range instead of
             # walking into melee contact like the rest of the horde.
             desired_distance = max(contact_distance, S.DART_KEEP_DISTANCE)
+        elif self.kind == "runner":
+            # Runners keep their distance and throw spears from range.
+            desired_distance = max(contact_distance, S.RUNNER_KEEP_DISTANCE)
         elif self.kind == "bomber":
             # Bombers also stop at throwing distance.
             desired_distance = max(contact_distance, S.BOMBER_KEEP_DISTANCE)
@@ -1063,7 +1176,11 @@ class Zombie:
             self.walk_phase += dt * (self.speed / 7.0)
             self.sort_y = self.pos.y
 
-        if self.kind != "giant" and distance <= contact_distance + 3 and self.attack_timer <= 0:
+        if (
+            self.kind not in ("giant", "runner")
+            and distance <= contact_distance + 3
+            and self.attack_timer <= 0
+        ):
             direction = direct
             damaged = player.take_damage(self.damage, self.pos, game)
             self.attack_timer = S.ZOMBIE_CONTACT_COOLDOWN if damaged else 0.26
@@ -1073,7 +1190,7 @@ class Zombie:
                 self.sort_y = self.pos.y
                 game.particles.emit_blood(player.pos, -direction, 5)
 
-        if self.kind in ("elite", "darter", "bomber", "witch"):
+        if self.kind in ("elite", "darter", "runner", "bomber", "witch"):
             self.shoot_timer -= dt
             if self.kind == "elite":
                 if self.shoot_timer <= 0 and distance <= S.ELITE_SHOOT_RANGE:
@@ -1083,6 +1200,10 @@ class Zombie:
                 if self.shoot_timer <= 0 and distance <= S.DART_SHOOT_RANGE:
                     self._shoot_dart(game, direct)
                     self.shoot_timer = S.DART_SHOOT_INTERVAL
+            elif self.kind == "runner":
+                if self.shoot_timer <= 0 and distance <= S.RUNNER_THROW_RANGE:
+                    self._throw_spear(game, direct)
+                    self.shoot_timer = S.RUNNER_THROW_INTERVAL
             elif self.kind == "bomber":
                 if self.shoot_timer <= 0 and distance <= S.BOMBER_THROW_RANGE:
                     self._throw_bomb(game, direct)
@@ -1118,6 +1239,16 @@ class Zombie:
         game.enemy_bombs.append(BomberBomb(start, target, S.BOMBER_BOMB_FLIGHT_TIME))
         game.particles.emit_dust(start, 3)
         game.sounds.play("throw", 0.55)
+        self.lunge_timer = 0.2
+
+    def _throw_spear(self, game: Game, direct: pygame.Vector2) -> None:
+        direction = direct.rotate_rad(random.uniform(-0.035, 0.035))
+        muzzle = self.pos + direction * (self.radius + 7)
+        game.spears.append(
+            EnemySpear(muzzle, direction * S.RUNNER_SPEAR_SPEED, self.damage)
+        )
+        game.particles.emit_dust(muzzle, 2)
+        game.sounds.play("spear", 0.55)
         self.lunge_timer = 0.2
 
     def _shoot_dart(self, game: Game, direct: pygame.Vector2) -> None:

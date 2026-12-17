@@ -19,6 +19,7 @@ from .entities import (
     Bullet,
     EnemyBullet,
     EnemyDart,
+    EnemySpear,
     Explosion,
     Medkit,
     ParticleSystem,
@@ -99,6 +100,7 @@ class Game:
         self.bullets: list[Bullet] = []
         self.enemy_bullets: list[EnemyBullet] = []
         self.darts: list[EnemyDart] = []
+        self.spears: list[EnemySpear] = []
         self.zombies: list[Zombie] = []
         self.medkits: list[Medkit] = []
         self.artifacts: list[Artifact] = []
@@ -239,6 +241,7 @@ class Game:
         self.bullets = []
         self.enemy_bullets = []
         self.darts = []
+        self.spears = []
         self.zombies = []
         self.medkits = []
         self.artifacts = []
@@ -388,6 +391,10 @@ class Game:
         for dart in self.darts:
             dart.update(dt, self)
         self.darts = [dart for dart in self.darts if dart.alive]
+
+        for spear in self.spears:
+            spear.update(dt, self)
+        self.spears = [spear for spear in self.spears if spear.alive]
 
         for bomb in self.bombs:
             bomb.update(dt, self)
@@ -1047,6 +1054,8 @@ class Game:
             bullet.draw(self.canvas, self.camera)
         for dart in self.darts:
             dart.draw(self.canvas, self.camera)
+        for spear in self.spears:
+            spear.draw(self.canvas, self.camera)
         for bomb in self.bombs:
             bomb.draw(self.canvas, self.camera)
         for enemy_bomb in self.enemy_bombs:

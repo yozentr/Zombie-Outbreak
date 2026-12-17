@@ -164,7 +164,7 @@ def _make_player_frame(step: int) -> pygame.Surface:
 
 def _make_zombie_frame(kind: str, step: int) -> pygame.Surface:
     palette = S.ZOMBIE_TYPES[kind]
-    sizes = {"brute": 32, "giant": 56, "runner": 23, "elite": 32, "darter": 30, "bomber": 36, "witch": 32}
+    sizes = {"brute": 32, "giant": 56, "runner": 28, "elite": 32, "darter": 30, "bomber": 36, "witch": 32}
     scales = {"brute": 1.34, "giant": 1.8, "runner": 0.94, "elite": 1.15, "darter": 0.94, "bomber": 1.15, "witch": 1.15}
     size = sizes.get(kind, 24)
     scale = scales.get(kind, 1.0)
@@ -294,6 +294,18 @@ def _make_zombie_frame(kind: str, step: int) -> pygame.Surface:
         # Red bandana trailing behind.
         surf.fill((151, 51, 48), (int(c - 10), int(c - 1), 5, 2))
         surf.fill((181, 70, 61), (int(c - 12), int(c), 3, 1))
+        # Short throwing spear held forward in the lower hand.
+        shaft_start = int(c + 3 * scale)
+        tip_x = int(c + 12 * scale)
+        spear_y = arm_y + int(10 * scale)
+        pygame.draw.line(surf, outline, (shaft_start, spear_y), (tip_x, spear_y), 4)
+        pygame.draw.line(
+            surf, (171, 120, 66), (shaft_start, spear_y), (tip_x - 1, spear_y), 2
+        )
+        surf.fill((214, 166, 98), (shaft_start + 2, spear_y - 1, max(2, tip_x - shaft_start - 3), 1))
+        surf.fill((78, 47, 34), (tip_x - 5, spear_y - 1, 2, 3))
+        surf.fill((192, 198, 196), (tip_x, spear_y - 2, 2, 5))
+        surf.fill((238, 241, 228), (tip_x + 1, spear_y - 1, 1, 3))
     if kind == "elite":
         # Sickly yellow pustules and glowing infection spots.
         surf.fill((238, 219, 96), (int(body_cx - 4), int(c - 2), 2, 2))
@@ -658,6 +670,7 @@ class SoundBank:
                 "artifact": _synth(0.32, 0.24, 330, 1320, noise=0.0, shape="sine", seed=15),
                 "throw": _synth(0.2, 0.16, 600, 240, noise=0.8, shape="sine", seed=16),
                 "dart": _synth(0.12, 0.18, 420, 170, noise=0.8, shape="sine", seed=18),
+                "spear": _synth(0.16, 0.24, 330, 92, noise=0.72, shape="saw", seed=22),
                 "potion": _synth(0.24, 0.26, 820, 180, noise=0.7, shape="sine", seed=20),
                 "explosion": _synth(0.55, 0.45, 110, 30, noise=0.75, shape="saw", seed=17),
                 "hammer": _synth(0.38, 0.55, 82, 26, noise=0.78, shape="saw", seed=21),
