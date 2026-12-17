@@ -532,12 +532,19 @@ class Game:
 
     def _choose_zombie_kind(self) -> str:
         roll = self.rng.random()
+        giant_chance = 0.0 if self.wave < S.GIANT_START_WAVE else min(
+            S.GIANT_CHANCE_MAX,
+            S.GIANT_CHANCE_BASE + (self.wave - S.GIANT_START_WAVE) * S.GIANT_CHANCE_PER_WAVE,
+        )
         elite_chance = 0.0 if self.wave < 3 else min(0.20, 0.05 + (self.wave - 3) * 0.025)
         darter_chance = 0.0 if self.wave < S.DART_START_WAVE else min(0.24, 0.08 + (self.wave - S.DART_START_WAVE) * 0.02)
         bomber_chance = 0.0 if self.wave < S.BOMBER_START_WAVE else min(0.20, 0.05 + (self.wave - S.BOMBER_START_WAVE) * 0.015)
         witch_chance = 0.0 if self.wave < S.WITCH_START_WAVE else min(0.18, 0.05 + (self.wave - S.WITCH_START_WAVE) * 0.015)
         brute_chance = 0.0 if self.wave < 3 else min(0.24, 0.06 + (self.wave - 3) * 0.03)
         runner_chance = 0.0 if self.wave < 2 else min(0.38, 0.16 + self.wave * 0.025)
+        if roll < giant_chance:
+            return "giant"
+        roll -= giant_chance
         if roll < elite_chance:
             return "elite"
         if roll < elite_chance + darter_chance:
@@ -609,7 +616,14 @@ class Game:
         self.world.add_decal(zombie.pos, make_blood_decal())
         self.camera.add_shake(2.2)
         self.sounds.play("zombie_die", 0.55)
-        drop_chance = 0.24 if zombie.kind == "brute" else (0.20 if zombie.kind in ("elite", "witch") else 0.12)
+        if zombie.kind == "giant":
+            drop_chance = 0.5
+        elif zombie.kind == "brute":
+            drop_chance = 0.24
+        elif zombie.kind in ("elite", "witch"):
+            drop_chance = 0.20
+        else:
+            drop_chance = 0.12
         if self.rng.random() < drop_chance:
             self._drop_medkit(zombie.pos)
         if self.wave >= S.ARTIFACT_DROP_START_WAVE and self.rng.random() < S.ARTIFACT_DROP_CHANCE:
@@ -662,6 +676,27 @@ class Game:
             # Every bomb explodes on its own: a bomber volley must not be
             # swallowed by the short post-hit invulnerability window.
             player.take_damage(S.BOMBER_BOMB_DAMAGE, pos, self, ignore_cooldown=True)
+
+    def giant_hammer_slam(self, pos: pygame.Vector2, damage: int, radius: float) -> None:
+        """Resolve the giant's hammer blow at the marked point."""
+        self.particles.emit_hammer_impact(pos)
+        self.explosions.append(
+            Explosion(
+                pos,
+                radius,
+                flash_colour=(206, 164, 100),
+                ring_colour=(255, 232, 184),
+                inner_colour=(232, 190, 122),
+            )
+        )
+        self.camera.add_shake(8.0)
+        self.sounds.play("hammer", 1.0)
+        player = self.player
+        if not player.alive:
+            return
+        hit_radius = radius + player.radius
+        if player.pos.distance_squared_to(pos) <= hit_radius ** 2:
+            player.take_damage(damage, pos, self)
 
     def break_witch_potion(self, pos: pygame.Vector2) -> None:
         """A witch potion lands: one burst of damage and a lingering fog."""
@@ -990,6 +1025,7 @@ class Game:
         # Fog hugs the ground, so actors stay readable while standing in it.
         for cloud in self.poison_clouds:
             cloud.draw(self.canvas, self.camera)
+        self._draw_giant_warnings()
 
         drawables: list = [*self.world.trees, *self.world.rocks, self.player, *self.zombies, *self.medkits, *self.artifacts]
         drawables.sort(key=lambda item: item.sort_y)
@@ -1259,6 +1295,46 @@ class Game:
             self.canvas.blit(panel, rect.topleft)
             self._text(text, font, note["colour"], (S.VIEW_W / 2, y + 3), "midtop", alpha=alpha)
             y += 20
+
+    def _draw_giant_warnings(self) -> None:
+        """Paint the hammer's exact impact circle while the giant winds up."""
+        for zombie in self.zombies:
+            if (
+                zombie.kind != "giant"
+                or zombie.hammer_timer <= 0.0
+                or zombie.hammer_target is None
+            ):
+                continue
+            sx, sy = self.camera.world_to_screen(
+                zombie.hammer_target.x, zombie.hammer_target.y
+            )
+            radius = S.GIANT_HAMMER_RADIUS
+            if not self.camera.visible(sx, sy, radius + 12):
+                continue
+            progress = 1.0 - max(0.0, zombie.hammer_timer) / max(
+                0.001, S.GIANT_HAMMER_WINDUP
+            )
+            size = int(radius * 2 + 8)
+            layer = pygame.Surface((size, size), pygame.SRCALPHA)
+            centre = size // 2
+            r = int(radius)
+            # Outer ring marks the full damage zone; the brighter inner disc
+            # fills as the hammer falls, like the bomb blast.
+            pygame.draw.circle(layer, (190, 52, 42, 46), (centre, centre), r)
+            pygame.draw.circle(
+                layer, (255, 144, 62, 94), (centre, centre), int(r * max(0.15, progress))
+            )
+            pygame.draw.circle(layer, (255, 198, 122, 238), (centre, centre), r, 2)
+            pygame.draw.circle(
+                layer, (255, 236, 188, 185), (centre, centre), max(2, int(r * 0.55)), 1
+            )
+            pygame.draw.line(
+                layer, (255, 230, 186, 215), (centre - 5, centre), (centre + 5, centre), 1
+            )
+            pygame.draw.line(
+                layer, (255, 230, 186, 215), (centre, centre - 5), (centre, centre + 5), 1
+            )
+            self.canvas.blit(layer, (int(sx) - centre, int(sy) - centre))
 
     def _draw_offscreen_enemies(self) -> None:
         centre = self.camera.world_to_screen(self.player.pos.x, self.player.pos.y)

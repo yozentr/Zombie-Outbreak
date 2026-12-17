@@ -242,6 +242,24 @@ class ParticleSystem:
                 1.4,
             )
 
+    def emit_hammer_impact(self, pos: pygame.Vector2) -> None:
+        """Dirt and gravel thrown up by the giant's hammer slam."""
+        for _ in range(20):
+            angle = self._rng.uniform(0, math.tau)
+            speed = self._rng.uniform(35, 160)
+            colour = self._rng.choice(
+                (S.DIRT, S.DIRT_DARK, (165, 132, 88), (110, 101, 90), (180, 170, 150))
+            )
+            self.add(
+                pos,
+                pygame.Vector2(math.cos(angle), math.sin(angle)) * speed,
+                colour,
+                self._rng.uniform(0.25, 0.7),
+                self._rng.choice((1, 2, 3)),
+                3.0,
+                gravity=70.0,
+            )
+
     def emit_poison(self, pos: pygame.Vector2, strength: int = 1) -> None:
         for _ in range(1 + max(1, strength)):
             self.add(
@@ -871,9 +889,15 @@ class Zombie:
         self.kind = kind
         health_scale = 1.0 + max(0, wave - 1) * 0.045
         speed_scale = 1.0 + max(0, wave - 1) * 0.018
-        self.max_health = int(cfg["health"] * health_scale)
+        if kind == "giant":
+            # The giant's 400 HP and speed 30 are fixed by design instead of
+            # growing with the wave number.
+            self.max_health = int(cfg["health"])
+            self.base_speed = cfg["speed"]
+        else:
+            self.max_health = int(cfg["health"] * health_scale)
+            self.base_speed = cfg["speed"] * min(1.38, speed_scale)
         self.health = self.max_health
-        self.base_speed = cfg["speed"] * min(1.38, speed_scale)
         self.base_damage = cfg["damage"]
         self.enraged = enraged
         self.speed = self.base_speed * (S.ZOMBIE_RAGE_SPEED_MULT if enraged else 1.0)
@@ -890,6 +914,8 @@ class Zombie:
         self.lunge_timer = 0.0
         self.shoot_timer = random.uniform(0.5, 1.0)
         self.gun_flash = 0.0
+        self.hammer_timer = 0.0
+        self.hammer_target: pygame.Vector2 | None = None
         self.walk_phase = random.uniform(0, 10)
         self.alive = True
         self.sort_y = pos.y
@@ -920,6 +946,18 @@ class Zombie:
         if not player.alive:
             return
 
+        if self.kind == "giant" and self.hammer_timer > 0.0:
+            # Mid-swing: hold still, track the marked impact point, then slam.
+            self.hammer_timer -= dt
+            target = self.hammer_target
+            if target is not None:
+                to_target = target - self.pos
+                if to_target.length_squared() > 0.001:
+                    self.angle = math.atan2(to_target.y, to_target.x)
+            if self.hammer_timer <= 0.0:
+                self._slam_hammer(game)
+            return
+
         to_player = player.pos - self.pos
         distance = to_player.length()
         if distance > 0.001:
@@ -939,6 +977,10 @@ class Zombie:
         elif self.kind == "witch":
             # Witches stay just inside their potion-throwing range.
             desired_distance = max(contact_distance, S.WITCH_KEEP_DISTANCE)
+        elif self.kind == "giant":
+            # The giant walks in until the player is comfortably in hammer
+            # reach, then waits there for its next swing.
+            desired_distance = max(contact_distance, S.GIANT_KEEP_DISTANCE)
         else:
             desired_distance = contact_distance
 
@@ -965,6 +1007,21 @@ class Zombie:
             aim_direct = to_aim.normalize()
         else:
             aim_direct = direct
+
+        if (
+            self.kind == "giant"
+            and distance <= S.GIANT_ATTACK_RANGE
+            and self.attack_timer <= 0.0
+        ):
+            # Start the 0.7 s wind-up.  The impact is locked to the point where
+            # the player stood, so stepping or dashing out of the marked circle
+            # avoids the blow.
+            self.hammer_timer = S.GIANT_HAMMER_WINDUP
+            self.hammer_target = player.pos.copy()
+            self.attack_timer = S.GIANT_ATTACK_INTERVAL
+            self.lunge_timer = 0.3
+            game.sounds.play("throw", 0.65)
+            return
 
         if distance > desired_distance:
             steer = aim_direct.copy()
@@ -1006,7 +1063,7 @@ class Zombie:
             self.walk_phase += dt * (self.speed / 7.0)
             self.sort_y = self.pos.y
 
-        if distance <= contact_distance + 3 and self.attack_timer <= 0:
+        if self.kind != "giant" and distance <= contact_distance + 3 and self.attack_timer <= 0:
             direction = direct
             damaged = player.take_damage(self.damage, self.pos, game)
             self.attack_timer = S.ZOMBIE_CONTACT_COOLDOWN if damaged else 0.26
@@ -1033,6 +1090,15 @@ class Zombie:
             elif self.shoot_timer <= 0 and distance <= S.WITCH_THROW_RANGE:
                 self._throw_potion(game, direct)
                 self.shoot_timer = S.WITCH_THROW_INTERVAL
+
+    def _slam_hammer(self, game: Game) -> None:
+        target = self.hammer_target
+        self.hammer_timer = 0.0
+        self.hammer_target = None
+        if target is None:
+            return
+        self.lunge_timer = 0.3
+        game.giant_hammer_slam(target, self.damage, S.GIANT_HAMMER_RADIUS)
 
     def _throw_potion(self, game: Game, direct: pygame.Vector2) -> None:
         target = game.player.pos.copy()
@@ -1083,10 +1149,20 @@ class Zombie:
         self.health -= amount
         self.hit_flash = 0.1
         heavy = self.kind in ("elite", "witch")
-        knock = 3 if self.kind == "brute" else (4 if heavy else 7)
+        if self.kind == "giant":
+            knock = 1
+        elif self.kind == "brute":
+            knock = 3
+        else:
+            knock = 4 if heavy else 7
         game.world.move_circle(self.pos, direction.x * knock, direction.y * knock, self.radius)
         self.sort_y = self.pos.y
-        blood_count = 8 if self.kind == "brute" else (7 if heavy else 5)
+        if self.kind == "giant":
+            blood_count = 12
+        elif self.kind == "brute":
+            blood_count = 8
+        else:
+            blood_count = 7 if heavy else 5
         game.particles.emit_blood(self.pos, direction, blood_count)
         game.sounds.play("zombie_hit", 0.55)
         if self.health <= 0:
@@ -1119,8 +1195,11 @@ class Zombie:
                 )
             return
 
-        shadow_w = 12 if self.kind == "brute" else (10 if self.kind in ("elite", "witch") else 8)
-        assets.shadow_ellipse(canvas, int(sx), int(sy + 6), shadow_w, 4, 105)
+        if self.kind == "giant":
+            assets.shadow_ellipse(canvas, int(sx), int(sy + 7), 24, 7, 120)
+        else:
+            shadow_w = 12 if self.kind == "brute" else (10 if self.kind in ("elite", "witch") else 8)
+            assets.shadow_ellipse(canvas, int(sx), int(sy + 6), shadow_w, 4, 105)
 
         if self.enraged:
             # Same fiery aura as the player's rage artifact, plus a red-hot
@@ -1151,7 +1230,7 @@ class Zombie:
             pygame.draw.rect(canvas, (255, 250, 218), (int(mx) - 1, int(my) - 1, 3, 3))
 
         if self.health < self.max_health:
-            width = 23 if self.kind == "brute" else (20 if self.kind in ("elite", "witch") else 17)
+            width = 40 if self.kind == "giant" else (23 if self.kind == "brute" else (20 if self.kind in ("elite", "witch") else 17))
             x = int(sx - width / 2)
             y = draw_y - 4
             pygame.draw.rect(canvas, (24, 29, 25), (x - 1, y - 1, width + 2, 4))
@@ -1385,9 +1464,19 @@ class PoisonCloud:
 
 
 class Explosion:
-    def __init__(self, pos: pygame.Vector2, radius: float) -> None:
+    def __init__(
+        self,
+        pos: pygame.Vector2,
+        radius: float,
+        flash_colour: tuple[int, int, int] = (255, 144, 54),
+        ring_colour: tuple[int, int, int] = (255, 233, 154),
+        inner_colour: tuple[int, int, int] = (255, 170, 70),
+    ) -> None:
         self.pos = pos.copy()
         self.radius = radius
+        self.flash_colour = flash_colour
+        self.ring_colour = ring_colour
+        self.inner_colour = inner_colour
         self.life = 0.38
         self.max_life = 0.38
         self.alive = True
@@ -1407,11 +1496,11 @@ class Explosion:
             return
         flash = pygame.Surface((radius * 2 + 2, radius * 2 + 2), pygame.SRCALPHA)
         alpha = max(0, int(105 * (1.0 - ratio)))
-        pygame.draw.circle(flash, (255, 144, 54, alpha), (radius + 1, radius + 1), radius)
+        pygame.draw.circle(flash, (*self.flash_colour, alpha), (radius + 1, radius + 1), radius)
         canvas.blit(flash, (int(sx) - radius - 1, int(sy) - radius - 1))
-        pygame.draw.circle(canvas, (255, 233, 154), (int(sx), int(sy)), radius, 1)
+        pygame.draw.circle(canvas, self.ring_colour, (int(sx), int(sy)), radius, 1)
         if radius > 8:
-            pygame.draw.circle(canvas, (255, 170, 70), (int(sx), int(sy)), int(radius * 0.65), 1)
+            pygame.draw.circle(canvas, self.inner_colour, (int(sx), int(sy)), int(radius * 0.65), 1)
 
 
 # ---------------------------------------------------------------------------

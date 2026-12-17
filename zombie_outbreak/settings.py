@@ -6,7 +6,7 @@ from __future__ import annotations
 # Display / simulation
 # ---------------------------------------------------------------------------
 GAME_TITLE = "Zombie Outbreak"
-GAME_VERSION = "1.0.2"
+GAME_VERSION = "1.1.0"
 WINDOW_W = 1280
 WINDOW_H = 720
 SCALE = 2                    # every game pixel is drawn as 2x2 screen pixels
@@ -102,6 +102,18 @@ ZOMBIE_TYPES = {
         "shirt": (63, 58, 85),
         "eye": (255, 74, 74),
     },
+    # Huge boss-like zombie carrying a giant hammer: fixed 400 HP, speed 30
+    # and radius 15 (no wave scaling), cracks the ground in a small radius.
+    "giant": {
+        "health": 400,
+        "speed": 30.0,
+        "damage": 30,
+        "radius": 15,
+        "score": 150,
+        "body": (88, 112, 79),
+        "shirt": (96, 62, 45),
+        "eye": (255, 132, 52),
+    },
     # Yellow elite: 1.5x walker damage, 2x walker health, a bit larger.
     "elite": {
         "health": 72,
@@ -145,6 +157,19 @@ DART_POISON_DURATION = 5.0
 DART_POISON_DAMAGE = 1
 DART_POISON_INTERVAL = 1.0
 DART_POISON_MAX_LEVEL = 5
+
+# Giant hammer zombie.  It approaches to 50 px and slams its hammer every
+# 3 seconds; the impact point is marked for GIANT_HAMMER_WINDUP seconds and
+# deals damage inside GIANT_HAMMER_RADIUS, like the bomb's blast.
+GIANT_START_WAVE = 6
+GIANT_CHANCE_BASE = 0.03
+GIANT_CHANCE_PER_WAVE = 0.005
+GIANT_CHANCE_MAX = 0.07
+GIANT_ATTACK_INTERVAL = 3.0
+GIANT_ATTACK_RANGE = 50.0
+GIANT_KEEP_DISTANCE = 36.0
+GIANT_HAMMER_WINDUP = 0.7
+GIANT_HAMMER_RADIUS = 34.0
 
 # Dark-green bomber zombies that keep their distance and lob bombs.
 BOMBER_START_WAVE = 7

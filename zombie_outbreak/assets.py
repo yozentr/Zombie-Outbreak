@@ -164,8 +164,8 @@ def _make_player_frame(step: int) -> pygame.Surface:
 
 def _make_zombie_frame(kind: str, step: int) -> pygame.Surface:
     palette = S.ZOMBIE_TYPES[kind]
-    sizes = {"brute": 32, "runner": 23, "elite": 32, "darter": 30, "bomber": 36, "witch": 32}
-    scales = {"brute": 1.34, "runner": 0.94, "elite": 1.15, "darter": 0.94, "bomber": 1.15, "witch": 1.15}
+    sizes = {"brute": 32, "giant": 56, "runner": 23, "elite": 32, "darter": 30, "bomber": 36, "witch": 32}
+    scales = {"brute": 1.34, "giant": 1.8, "runner": 0.94, "elite": 1.15, "darter": 0.94, "bomber": 1.15, "witch": 1.15}
     size = sizes.get(kind, 24)
     scale = scales.get(kind, 1.0)
     c = size / 2
@@ -339,6 +339,32 @@ def _make_zombie_frame(kind: str, step: int) -> pygame.Surface:
         pygame.draw.line(surf, (143, 112, 62), (bomb_cx + 2, bomb_cy - 1), (bomb_cx + 4, bomb_cy - 5), 1)
         surf.fill((255, 177, 71), (bomb_cx + 4, bomb_cy - 6, 2, 2))
         surf.fill((255, 235, 158), (bomb_cx + 4, bomb_cy - 6, 1, 1))
+    if kind == "giant":
+        # Scrap shoulder plates, scars and a huge two-handed hammer held out
+        # in front (the sprite rotates toward the facing angle).
+        surf.fill((132, 128, 118), (int(body_cx - 5), int(c - 2), 5, 2))
+        surf.fill((178, 172, 158), (int(body_cx - 4), int(c - 3), 3, 1))
+        surf.fill((107, 67, 49), (int(body_cx - 3), int(c + 4), 5, 2))
+        surf.fill((93, 42, 39), (int(head_cx + 3), int(head_cy - 4), 1, 5))
+        sway = step % 2
+        hand_x = int(c + 5 * scale)
+        hand_y = arm_y + int(10 * scale) + sway
+        head_x = int(c + 12 * scale)
+        head_y = 3 + sway
+        pygame.draw.line(surf, outline, (hand_x, hand_y), (head_x + 1, head_y + 14), 5)
+        pygame.draw.line(surf, (121, 88, 52), (hand_x, hand_y), (head_x + 1, head_y + 14), 3)
+        pygame.draw.line(surf, (171, 128, 78), (hand_x + 1, hand_y - 1), (head_x, head_y + 12), 1)
+        _outlined_rect(
+            surf,
+            pygame.Rect(head_x, head_y, 6, 28),
+            (76, 80, 92),
+            outline,
+        )
+        surf.fill((126, 133, 146), (head_x + 1, head_y + 2, 2, 17))
+        surf.fill((176, 183, 196), (head_x + 1, head_y + 3, 2, 3))
+        surf.fill((46, 49, 57), (head_x + 4, head_y + 3, 1, 22))
+        surf.fill((46, 49, 57), (head_x, head_y + 7, 5, 1))
+        surf.fill((46, 49, 57), (head_x, head_y + 20, 5, 1))
     if kind == "witch":
         # Sickly green skin and glowing purple eyes peeking from the hood.
         surf.fill((227, 172, 252), (int(head_cx + 2), int(head_cy - 2), 1, 1))
@@ -634,6 +660,7 @@ class SoundBank:
                 "dart": _synth(0.12, 0.18, 420, 170, noise=0.8, shape="sine", seed=18),
                 "potion": _synth(0.24, 0.26, 820, 180, noise=0.7, shape="sine", seed=20),
                 "explosion": _synth(0.55, 0.45, 110, 30, noise=0.75, shape="saw", seed=17),
+                "hammer": _synth(0.38, 0.55, 82, 26, noise=0.78, shape="saw", seed=21),
                 "hurt": _synth(0.21, 0.36, 145, 58, noise=0.2, shape="saw", seed=10),
                 "pickup": _synth(0.18, 0.24, 440, 880, noise=0.0, shape="sine", seed=11),
                 "wave": _synth(0.45, 0.30, 110, 175, noise=0.05, shape="saw", seed=12),

@@ -7,7 +7,7 @@ title = Zombie Outbreak
 package.name = zombieoutbreak
 package.domain = org.zombieoutbreak
 
-version = 1.0.2
+version = 1.1.0
 
 # ---------------------------------------------------------------------------
 # Sources
