@@ -263,6 +263,8 @@ MOBILE_BOMB_BUTTON = (450, 310)
 # Forgiveness around the reticle ray when the "ОГОНЬ ПО ЦЕЛИ" setting only
 # lets the fire stick shoot at a zombie or a tree.
 MOBILE_AIM_TARGET_TOLERANCE = 4.0
+# Economy mode only auto-fires at trees within this distance of the player.
+ECONOMY_TREE_MAX_DISTANCE = 100.0
 
 # ---------------------------------------------------------------------------
 # World

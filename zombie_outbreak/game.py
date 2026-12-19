@@ -385,8 +385,14 @@ class Game:
                     not self.mobile_fire_requires_target
                     or self._aim_hits_target(self.player.pos, aim_dir)
                 )
+            elif self.move_stick_active and move.length_squared() > 0.0:
+                # Walking with the blue stick turns the hero toward it when
+                # the fire stick is idle.  An active fire stick (checked
+                # above) always takes priority for facing.
+                move_dir = move.normalize()
+                aim_world = self.player.pos + move_dir * 120
             else:
-                # Keep the current facing when the fire stick is idle.
+                # Keep the current facing when both sticks are idle.
                 aim_world = self.player.pos + pygame.Vector2(
                     math.cos(self.player.angle), math.sin(self.player.angle)
                 ) * 120
@@ -1012,8 +1018,11 @@ class Game:
                 origin, direction, zombie.pos, zombie.radius + tolerance
             ):
                 return True
+        tree_range_sq = S.ECONOMY_TREE_MAX_DISTANCE * S.ECONOMY_TREE_MAX_DISTANCE
         for tree in self.world.trees:
             if tree.health <= 0:
+                continue
+            if tree.pos.distance_squared_to(origin) > tree_range_sq:
                 continue
             if self._ray_hits_circle(
                 origin, direction, tree.pos, S.TREE_HIT_RADIUS + tolerance
@@ -1869,7 +1878,7 @@ class Game:
             self._draw_settings_row(
                 self.settings_target_rect,
                 "ЭКОНОМНАЯ СТРЕЛЬБА",
-                "ТОЛЬКО ВО ВРАГА ИЛИ ДЕРЕВО",
+                "ДЕРЕВЬЯ ДО 100, ВРАГИ ВСЕГДА",
                 self.mobile_fire_requires_target,
                 (238, 144, 104),
             )
