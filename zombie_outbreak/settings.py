@@ -136,7 +136,7 @@ ZOMBIE_MAX_ALIVE = 34
 # Clearing this wave wins the run.
 WIN_WAVE = 15
 # Number of the first wave of a new run (set to e.g. 7 to start from wave 7).
-START_WAVE = 6
+START_WAVE = 1
 
 # Yellow elites carry the same pistol as the survivor.
 ELITE_SHOOT_INTERVAL = 1.0
