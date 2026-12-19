@@ -6,7 +6,7 @@ from __future__ import annotations
 # Display / simulation
 # ---------------------------------------------------------------------------
 GAME_TITLE = "Zombie Outbreak"
-GAME_VERSION = "1.1.1"
+GAME_VERSION = "1.1"
 WINDOW_W = 1280
 WINDOW_H = 720
 SCALE = 2                    # every game pixel is drawn as 2x2 screen pixels
@@ -31,8 +31,8 @@ PLAYER_BULLET_DAMAGE = 18
 PLAYER_DASH_SPEED = 390.0
 PLAYER_DASH_TIME = 0.16
 PLAYER_DASH_COOLDOWN = 2
-PLAYER_DAMAGE_COOLDOWN = 0.42
-PLAYER_SPAWN_GRACE = 1.5
+# No shooting during the opening seconds of a new run.
+PLAYER_START_FIRE_LOCK = 2.0
 
 # ---------------------------------------------------------------------------
 # Zombies
@@ -136,7 +136,7 @@ ZOMBIE_MAX_ALIVE = 34
 # Clearing this wave wins the run.
 WIN_WAVE = 15
 # Number of the first wave of a new run (set to e.g. 7 to start from wave 7).
-START_WAVE = 1
+START_WAVE = 6
 
 # Yellow elites carry the same pistol as the survivor.
 ELITE_SHOOT_INTERVAL = 1.0
@@ -176,9 +176,9 @@ GIANT_CHANCE_BASE = 0.03
 GIANT_CHANCE_PER_WAVE = 0.005
 GIANT_CHANCE_MAX = 0.07
 GIANT_ATTACK_INTERVAL = 3.0
-GIANT_ATTACK_RANGE = 50.0
-GIANT_KEEP_DISTANCE = 36.0
-GIANT_HAMMER_WINDUP = 0.7
+GIANT_ATTACK_RANGE = 60.0
+GIANT_KEEP_DISTANCE = 50.0
+GIANT_HAMMER_WINDUP = 0.3
 GIANT_HAMMER_RADIUS = 34.0
 
 # Dark-green bomber zombies that keep their distance and lob bombs.
@@ -260,6 +260,9 @@ MOBILE_RELOAD_BUTTON = (600, 318)
 MOBILE_RELOAD_SIZE = (74, 26)
 MOBILE_DASH_BUTTON = (450, 258)
 MOBILE_BOMB_BUTTON = (450, 310)
+# Forgiveness around the reticle ray when the "ОГОНЬ ПО ЦЕЛИ" setting only
+# lets the fire stick shoot at a zombie or a tree.
+MOBILE_AIM_TARGET_TOLERANCE = 4.0
 
 # ---------------------------------------------------------------------------
 # World

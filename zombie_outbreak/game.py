@@ -129,15 +129,30 @@ class Game:
         self.victory_timer = 0.0
         self.paused_from = self.STATE_PLAYING
         self.menu_button = pygame.Rect(160, 303, 320, 24)
-        self.sound_button = pygame.Rect(S.VIEW_W - 166, 7, 156, 13)
+        self.settings_button = pygame.Rect(10, 8, 30, 30)
+        # Fixed-size modal: the "Экономная стрельба" slot stays between
+        # mobile controls and sound, so toggling mobile controls never
+        # resizes or reflows the window.
+        self.settings_panel = pygame.Rect(150, 19, 340, 322)
+        self.settings_mobile_rect = pygame.Rect(174, 83, 292, 62)
+        self.settings_target_rect = pygame.Rect(174, 154, 292, 62)
+        self.settings_sound_rect = pygame.Rect(174, 154, 292, 62)
+        self.settings_close_button = pygame.Rect(262, 301, 116, 26)
+        self.settings_open = False
         self.victory_button = pygame.Rect(170, 228, 300, 30)
-        self.mobile_button = pygame.Rect(8, 5, 188, 17)
+        self.game_over_retry_button = pygame.Rect(152, 270, 162, 26)
+        self.game_over_menu_button = pygame.Rect(326, 270, 162, 26)
         self.pause_button = pygame.Rect(S.VIEW_W // 2 + 54, 4, 26, 22)
         self.pause_resume_button = pygame.Rect(220, 150, 200, 26)
         self.pause_menu_button = pygame.Rect(220, 182, 200, 26)
-        self.pause_sound_button = pygame.Rect(220, 214, 200, 26)
+        self.pause_settings_button = pygame.Rect(220, 214, 200, 26)
         # Phones have no keyboard, so the on-screen sticks start enabled there.
         self.mobile_controls = device.IS_ANDROID
+        # When set, the mobile fire stick shoots only while the weapon
+        # reticle points at a zombie or a tree.  The row is only shown in
+        # the settings panel while mobile controls are enabled.
+        self.mobile_fire_requires_target = False
+        self._sync_settings_rows()
         self.left_stick_centre = pygame.Vector2(S.MOBILE_LEFT_STICK)
         self.right_stick_centre = pygame.Vector2(S.MOBILE_RIGHT_STICK)
         self.mobile_dash_centre = pygame.Vector2(S.MOBILE_DASH_BUTTON)
@@ -270,11 +285,13 @@ class Game:
         self.poison_flash = 0.0
         self.game_over_timer = 0.0
         self.victory_timer = 0.0
+        self.start_fire_lock_timer = S.PLAYER_START_FIRE_LOCK
         self.mouse_world = self.player.pos.copy()
         self._reset_mobile_sticks()
 
     def new_game(self) -> None:
         self._reset_scene()
+        self.settings_open = False
         self.state = self.STATE_PLAYING
         if self.mobile_controls:
             self.notify(
@@ -290,12 +307,14 @@ class Game:
     def _go_to_menu(self) -> None:
         self._save_best()
         self._reset_scene()
+        self.settings_open = False
         self.state = self.STATE_MENU
 
     def _pause_game(self) -> None:
         if self.state == self.STATE_PLAYING:
             self.paused_from = self.STATE_PLAYING
             self.state = self.STATE_PAUSED
+            self.settings_open = False
             self._reset_mobile_sticks()
 
     def _pause_click(self, pos: pygame.Vector2) -> None:
@@ -303,8 +322,8 @@ class Game:
             self.state = self.paused_from
         elif self.pause_menu_button.collidepoint(pos):
             self._go_to_menu()
-        elif self.pause_sound_button.collidepoint(pos):
-            self._toggle_sound()
+        elif self.pause_settings_button.collidepoint(pos):
+            self.settings_open = True
 
     # ------------------------------------------------------------------
     # Main loop
@@ -354,13 +373,18 @@ class Game:
             self.particles.update(dt)
 
     def _update_playing(self, dt: float) -> None:
+        self.start_fire_lock_timer = max(0.0, self.start_fire_lock_timer - dt)
         if self.mobile_controls:
             self._update_mobile_sticks()
             move = self.move_stick_vec.copy()
-            firing = self.aim_stick_active and self.aim_stick_vec.length_squared() > 0.0
-            if firing:
+            firing = False
+            if self.aim_stick_active and self.aim_stick_vec.length_squared() > 0.0:
                 aim_dir = self.aim_stick_vec.normalize()
                 aim_world = self.player.pos + aim_dir * 120
+                firing = (
+                    not self.mobile_fire_requires_target
+                    or self._aim_hits_target(self.player.pos, aim_dir)
+                )
             else:
                 # Keep the current facing when the fire stick is idle.
                 aim_world = self.player.pos + pygame.Vector2(
@@ -376,6 +400,8 @@ class Game:
             )
             firing = pygame.mouse.get_pressed(3)[0]
             aim_world = self.mouse_world
+        if self.start_fire_lock_timer > 0:
+            firing = False
         self.player.update(dt, self, move, aim_world, firing)
         if self.state != self.STATE_PLAYING:
             return
@@ -680,9 +706,7 @@ class Game:
             return
         hit_radius = S.BOMBER_BOMB_RADIUS + player.radius
         if player.pos.distance_squared_to(pos) <= hit_radius ** 2:
-            # Every bomb explodes on its own: a bomber volley must not be
-            # swallowed by the short post-hit invulnerability window.
-            player.take_damage(S.BOMBER_BOMB_DAMAGE, pos, self, ignore_cooldown=True)
+            player.take_damage(S.BOMBER_BOMB_DAMAGE, pos, self)
 
     def giant_hammer_slam(self, pos: pygame.Vector2, damage: int, radius: float) -> None:
         """Resolve the giant's hammer blow at the marked point."""
@@ -716,7 +740,7 @@ class Game:
             and player.pos.distance_squared_to(pos)
             <= (S.WITCH_POTION_IMPACT_RADIUS + player.radius) ** 2
         ):
-            player.take_damage(S.WITCH_POTION_DAMAGE, pos, self, ignore_cooldown=True)
+            player.take_damage(S.WITCH_POTION_DAMAGE, pos, self)
         self.poison_clouds.append(PoisonCloud(pos))
 
     def on_tree_destroyed(self, tree) -> None:
@@ -752,6 +776,36 @@ class Game:
         enabled = self.sounds.toggle()
         self.notify("ЗВУК ВКЛЮЧЁН" if enabled else "ЗВУК ВЫКЛЮЧЕН", 1.0, S.UI_MUTED)
 
+    def _toggle_mobile_fire_requires_target(self) -> None:
+        self.mobile_fire_requires_target = not self.mobile_fire_requires_target
+        if self.mobile_fire_requires_target:
+            self.notify("ЭКОНОМНАЯ СТРЕЛЬБА ВКЛЮЧЕНА", 1.6, (238, 144, 104))
+        else:
+            self.notify("ЭКОНОМНАЯ СТРЕЛЬБА ВЫКЛЮЧЕНА", 1.6, S.UI_MUTED)
+
+    def _settings_click(self, pos: pygame.Vector2) -> None:
+        """Handle clicks inside the settings overlay."""
+        if self.settings_close_button.collidepoint(pos):
+            self.settings_open = False
+        elif self.settings_mobile_rect.collidepoint(pos):
+            self._toggle_mobile_controls()
+        elif self.settings_sound_rect.collidepoint(pos):
+            self._toggle_sound()
+        elif self.mobile_controls and self.settings_target_rect.collidepoint(pos):
+            self._toggle_mobile_fire_requires_target()
+        elif not self.settings_panel.collidepoint(pos):
+            # Tapping the dimmed backdrop closes the panel, like a modal.
+            self.settings_open = False
+
+    def _sync_settings_rows(self) -> None:
+        """Keep the sound row packed under the visible rows.
+
+        The modal itself has a fixed size; the "Экономная стрельба" slot
+        sits just below mobile controls and pushes sound one row down only
+        while it is visible.
+        """
+        self.settings_sound_rect.y = 225 if self.mobile_controls else 154
+
     def _handle_events(self) -> None:
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
@@ -763,10 +817,10 @@ class Game:
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 if self.state == self.STATE_MENU:
                     click_pos = self._view_pos(event.pos)
-                    if self.mobile_button.collidepoint(click_pos):
-                        self._toggle_mobile_controls()
-                    elif self.sound_button.collidepoint(click_pos):
-                        self._toggle_sound()
+                    if self.settings_open:
+                        self._settings_click(click_pos)
+                    elif self.settings_button.collidepoint(click_pos):
+                        self.settings_open = True
                     elif self.menu_button.collidepoint(click_pos):
                         self.new_game()
                 elif self.state == self.STATE_PLAYING:
@@ -776,13 +830,21 @@ class Game:
                     elif self.mobile_controls:
                         self._mobile_pointer_down(click_pos)
                 elif self.state == self.STATE_PAUSED:
-                    self._pause_click(self._view_pos(event.pos))
-                elif (
-                    self.state == self.STATE_VICTORY
-                    and self.victory_timer > 0.35
-                    and self.victory_button.collidepoint(self.mouse_screen)
-                ):
-                    self._go_to_menu()
+                    click_pos = self._view_pos(event.pos)
+                    if self.settings_open:
+                        self._settings_click(click_pos)
+                    else:
+                        self._pause_click(click_pos)
+                elif self.state == self.STATE_GAME_OVER:
+                    click_pos = self._view_pos(event.pos)
+                    if self.game_over_retry_button.collidepoint(click_pos):
+                        self.new_game()
+                    elif self.game_over_menu_button.collidepoint(click_pos):
+                        self._go_to_menu()
+                elif self.state == self.STATE_VICTORY:
+                    click_pos = self._view_pos(event.pos)
+                    if self.victory_button.collidepoint(click_pos):
+                        self._go_to_menu()
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
                 self._mobile_pointer_up(-1)
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 3:
@@ -791,10 +853,10 @@ class Game:
             elif event.type == pygame.FINGERDOWN:
                 pos = self._finger_pos(event)
                 if self.state == self.STATE_MENU:
-                    if self.mobile_button.collidepoint(pos):
-                        self._toggle_mobile_controls()
-                    elif self.sound_button.collidepoint(pos):
-                        self._toggle_sound()
+                    if self.settings_open:
+                        self._settings_click(pos)
+                    elif self.settings_button.collidepoint(pos):
+                        self.settings_open = True
                     elif self.menu_button.collidepoint(pos):
                         self.new_game()
                 elif self.state == self.STATE_PLAYING:
@@ -803,13 +865,18 @@ class Game:
                     elif self.mobile_controls:
                         self._mobile_pointer_down(pos, event.finger_id)
                 elif self.state == self.STATE_PAUSED:
-                    self._pause_click(pos)
-                elif (
-                    self.state == self.STATE_VICTORY
-                    and self.victory_timer > 0.35
-                    and self.victory_button.collidepoint(pos)
-                ):
-                    self._go_to_menu()
+                    if self.settings_open:
+                        self._settings_click(pos)
+                    else:
+                        self._pause_click(pos)
+                elif self.state == self.STATE_GAME_OVER:
+                    if self.game_over_retry_button.collidepoint(pos):
+                        self.new_game()
+                    elif self.game_over_menu_button.collidepoint(pos):
+                        self._go_to_menu()
+                elif self.state == self.STATE_VICTORY:
+                    if self.victory_button.collidepoint(pos):
+                        self._go_to_menu()
             elif event.type == pygame.FINGERMOTION:
                 if self.state == self.STATE_PLAYING and self.mobile_controls:
                     self._mobile_pointer_move(self._finger_pos(event), event.finger_id)
@@ -827,6 +894,14 @@ class Game:
             return
 
         if self.state == self.STATE_MENU:
+            if self.settings_open:
+                if self._is_back_key(key) or key in (
+                    pygame.K_RETURN,
+                    pygame.K_KP_ENTER,
+                    pygame.K_SPACE,
+                ):
+                    self.settings_open = False
+                return
             if key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
                 self.new_game()
             elif self._is_back_key(key):
@@ -848,6 +923,15 @@ class Game:
                 )
                 self.player.start_dash(self, move)
         elif self.state == self.STATE_PAUSED:
+            if self.settings_open:
+                if self._is_back_key(key) or key in (
+                    pygame.K_p,
+                    pygame.K_RETURN,
+                    pygame.K_KP_ENTER,
+                    pygame.K_SPACE,
+                ):
+                    self.settings_open = False
+                return
             if key == pygame.K_p or self._is_back_key(key):
                 self.state = self.paused_from
             elif key == pygame.K_q:
@@ -918,6 +1002,45 @@ class Game:
             self.aim_stick_offset = offset
             self.aim_stick_vec = vec
 
+    def _aim_hits_target(self, origin: pygame.Vector2, direction: pygame.Vector2) -> bool:
+        """True while the weapon reticle points at a live zombie or a tree."""
+        tolerance = S.MOBILE_AIM_TARGET_TOLERANCE
+        for zombie in self.zombies:
+            if not zombie.alive or zombie.spawn_timer > 0:
+                continue
+            if self._ray_hits_circle(
+                origin, direction, zombie.pos, zombie.radius + tolerance
+            ):
+                return True
+        for tree in self.world.trees:
+            if tree.health <= 0:
+                continue
+            if self._ray_hits_circle(
+                origin, direction, tree.pos, S.TREE_HIT_RADIUS + tolerance
+            ):
+                return True
+            canopy = tree.pos + pygame.Vector2(0, -50)
+            if self._ray_hits_circle(origin, direction, canopy, 24 + tolerance):
+                return True
+        return False
+
+    @staticmethod
+    def _ray_hits_circle(
+        origin: pygame.Vector2,
+        direction: pygame.Vector2,
+        centre: pygame.Vector2,
+        radius: float,
+    ) -> bool:
+        offset = centre - origin
+        offset_sq = offset.length_squared()
+        if offset_sq <= radius * radius:
+            return True
+        along = offset.dot(direction)
+        if along <= 0.0:
+            return False
+        perpendicular_sq = offset_sq - along * along
+        return perpendicular_sq <= radius * radius
+
     def _update_mobile_sticks(self) -> None:
         # Touch sticks are driven by FINGERMOTION events, the mouse one is
         # polled from the current cursor position.
@@ -929,6 +1052,7 @@ class Game:
     def _toggle_mobile_controls(self) -> None:
         self.mobile_controls = not self.mobile_controls
         self._reset_mobile_sticks()
+        self._sync_settings_rows()
         pygame.mouse.set_visible(self.mobile_controls)
         if self.mobile_controls:
             self.notify("МОБИЛЬНОЕ УПРАВЛЕНИЕ ВКЛЮЧЕНО", 1.8, (120, 184, 238))
@@ -989,6 +1113,11 @@ class Game:
         if self.state == self.STATE_MENU:
             self._draw_scene()
             self._draw_menu()
+            if self.settings_open:
+                self._draw_settings()
+                # Keep the custom crosshair above the modal backdrop so the
+                # pointer never disappears while the settings panel is open.
+                self._draw_crosshair()
         else:
             self._draw_scene()
             if self.state == self.STATE_PLAYING:
@@ -1001,6 +1130,9 @@ class Game:
                     self._draw_mobile_controls()
             elif self.state == self.STATE_PAUSED:
                 self._draw_pause()
+                if self.settings_open:
+                    self._draw_settings()
+                    self._draw_crosshair()
             elif self.state == self.STATE_GAME_OVER:
                 self._draw_game_over()
             elif self.state == self.STATE_VICTORY:
@@ -1020,6 +1152,7 @@ class Game:
         if (
             self.state in (self.STATE_PLAYING, self.STATE_PAUSED, self.STATE_GAME_OVER, self.STATE_VICTORY)
             and not self.mobile_controls
+            and not (self.state == self.STATE_PAUSED and self.settings_open)
         ):
             self._draw_crosshair()
         if self.display_rect.size != self.screen.get_size():
@@ -1391,25 +1524,28 @@ class Game:
     # ------------------------------------------------------------------
     # On-screen controls drawing
     # ------------------------------------------------------------------
-    def _draw_mobile_menu_toggle(self) -> None:
-        """Menu button that switches the on-screen controls on and off."""
-        rect = self.mobile_button
+    def _draw_settings_button(self) -> None:
+        """Square settings button in the top-left corner of the main menu."""
+        rect = self.settings_button
         hover = rect.collidepoint(self.mouse_screen)
-        if self.mobile_controls:
-            fill, border = (19, 43, 58), (104, 178, 232)
-            colour, state = (159, 212, 250), "ВКЛ"
+        if self.settings_open:
+            fill, border = (34, 51, 39), (185, 205, 158)
+        elif hover:
+            fill, border = (31, 46, 35), (157, 181, 140)
         else:
-            fill = (31, 42, 34) if hover else (16, 24, 20)
-            border = (94, 112, 88) if hover else (66, 82, 66)
-            colour, state = S.UI_MUTED, "ВЫКЛ"
-        self._draw_panel(rect, fill=fill, border=border, alpha=236)
-        self._text(
-            "МОБИЛЬНОЕ УПРАВЛЕНИЕ",
-            self.fonts.tiny,
-            (208, 216, 198),
-            (rect.x + 6, rect.y + 3),
-        )
-        self._text(state, self.fonts.tiny, colour, (rect.right - 6, rect.y + 3), "topright")
+            fill, border = (17, 26, 21), (80, 99, 78)
+        self._draw_panel(rect, fill=fill, border=border, alpha=246)
+        cx, cy = rect.center
+        tooth = (198, 214, 173) if (hover or self.settings_open) else (146, 166, 134)
+        # Pixel-art gear: eight teeth around a small ring and dark hub.
+        for dx, dy in (
+            (0, -9), (0, 9), (-9, 0), (9, 0),
+            (-6, -6), (6, -6), (-6, 6), (6, 6),
+        ):
+            self.canvas.fill(tooth, (cx + dx - 1, cy + dy - 1, 3, 3))
+        pygame.draw.circle(self.canvas, (39, 55, 41), (cx, cy), 8)
+        pygame.draw.circle(self.canvas, tooth, (cx, cy), 7)
+        pygame.draw.circle(self.canvas, (22, 32, 25), (cx, cy), 3)
 
     def _draw_aim_line(self) -> None:
         """Faint dashed laser sight shown only with the on-screen controls."""
@@ -1673,8 +1809,7 @@ class Game:
             (S.VIEW_W / 2, 332),
             "midtop",
         )
-        self._draw_mobile_menu_toggle()
-        self._draw_menu_toggle("M", "ЗВУК", self.sounds.enabled, self.sound_button)
+        self._draw_settings_button()
         self._text(
             f"version {S.GAME_VERSION}",
             self.fonts.tiny,
@@ -1690,17 +1825,113 @@ class Game:
                 (10, S.VIEW_H - 10),
                 "bottomleft",
             )
-        if not self.mobile_controls:
+        if not self.mobile_controls and not self.settings_open:
             self._draw_crosshair()
 
-    def _draw_menu_toggle(self, key: str, label: str, enabled: bool, rect: pygame.Rect) -> None:
+    def _draw_settings(self) -> None:
+        """Modal settings panel opened from the main menu or pause screen."""
+        overlay = pygame.Surface((S.VIEW_W, S.VIEW_H), pygame.SRCALPHA)
+        overlay.fill((4, 10, 7, 194))
+        self.canvas.blit(overlay, (0, 0))
+
+        panel = self.settings_panel
+        pygame.draw.rect(self.canvas, (6, 11, 8), panel.move(3, 4))
+        self._draw_panel(panel, fill=(16, 24, 20), border=(94, 118, 88), alpha=250)
+        self.canvas.fill((110, 143, 99), (panel.x + 1, panel.y + 1, panel.width - 2, 1))
+        self._text(
+            "НАСТРОЙКИ",
+            self.fonts.large,
+            (236, 229, 199),
+            (panel.centerx, panel.y + 7),
+            "midtop",
+        )
+        self._text(
+            "ИГРОВОЙ ИНТЕРФЕЙС",
+            self.fonts.tiny,
+            (143, 160, 133),
+            (panel.centerx, panel.y + 36),
+            "midtop",
+        )
+        pygame.draw.line(
+            self.canvas,
+            (56, 72, 58),
+            (panel.x + 24, panel.y + 53),
+            (panel.right - 24, panel.y + 53),
+        )
+        self._draw_settings_row(
+            self.settings_mobile_rect,
+            "МОБИЛЬНОЕ УПРАВЛЕНИЕ",
+            "ЭКРАННЫЕ ДЖОЙСТИКИ",
+            self.mobile_controls,
+            (120, 184, 238),
+        )
+        if self.mobile_controls:
+            self._draw_settings_row(
+                self.settings_target_rect,
+                "ЭКОНОМНАЯ СТРЕЛЬБА",
+                "ТОЛЬКО ВО ВРАГА ИЛИ ДЕРЕВО",
+                self.mobile_fire_requires_target,
+                (238, 144, 104),
+            )
+        self._draw_settings_row(
+            self.settings_sound_rect,
+            "ЗВУК",
+            "ЗВУКОВЫЕ ЭФФЕКТЫ",
+            self.sounds.enabled,
+            (233, 201, 105),
+        )
+        self._draw_pause_menu_button(self.settings_close_button, "НАЗАД", (164, 190, 142))
+
+    def _draw_settings_row(
+        self,
+        rect: pygame.Rect,
+        title: str,
+        subtitle: str,
+        enabled: bool,
+        accent: tuple[int, int, int],
+    ) -> None:
         hover = rect.collidepoint(self.mouse_screen)
-        if hover:
-            pygame.draw.rect(self.canvas, (31, 42, 34), rect)
-            pygame.draw.rect(self.canvas, (94, 112, 88), rect, 1)
-        colour = S.UI_GREEN if enabled else (138, 121, 105)
-        text = f"{key} — {label}: {'ВКЛ' if enabled else 'ВЫКЛ'}"
-        self._text(text, self.fonts.tiny, colour, (rect.right - 4, rect.y + 1), "topright")
+        fill = (28, 43, 32) if hover else (21, 31, 25)
+        border = accent if hover else (62, 80, 64)
+        pygame.draw.rect(self.canvas, (8, 14, 10), rect.inflate(4, 4), border_radius=6)
+        pygame.draw.rect(self.canvas, fill, rect, border_radius=5)
+        pygame.draw.rect(self.canvas, border, rect, 1, border_radius=5)
+        accent_colour = accent if enabled else (82, 92, 78)
+        self.canvas.fill(accent_colour, (rect.x + 1, rect.y + 8, 3, rect.height - 16))
+        self._text(
+            title,
+            self.fonts.small,
+            (229, 233, 207) if enabled else (185, 190, 168),
+            (rect.x + 15, rect.y + 11),
+        )
+        self._text(
+            subtitle,
+            self.fonts.tiny,
+            (134, 151, 128),
+            (rect.x + 15, rect.y + 31),
+        )
+        switch = pygame.Rect(rect.right - 58, rect.centery - 9, 42, 18)
+        self._text(
+            "ВКЛ" if enabled else "ВЫКЛ",
+            self.fonts.tiny,
+            accent if enabled else (131, 138, 120),
+            (switch.x - 8, switch.centery),
+            "midright",
+        )
+        pygame.draw.rect(self.canvas, (8, 14, 10), switch.inflate(2, 2), border_radius=10)
+        pygame.draw.rect(
+            self.canvas,
+            accent if enabled else (54, 65, 55),
+            switch,
+            border_radius=9,
+        )
+        knob_x = switch.right - 9 if enabled else switch.x + 9
+        pygame.draw.circle(
+            self.canvas,
+            (247, 246, 220) if enabled else (175, 181, 163),
+            (knob_x, switch.centery),
+            7,
+        )
 
     def _draw_pause(self) -> None:
         overlay = pygame.Surface((S.VIEW_W, S.VIEW_H), pygame.SRCALPHA)
@@ -1711,9 +1942,7 @@ class Game:
         self._text("ПАУЗА", self.fonts.large, (231, 222, 191), (S.VIEW_W / 2, 116), "midtop")
         self._draw_pause_menu_button(self.pause_resume_button, "ПРОДОЛЖИТЬ", S.UI_GREEN)
         self._draw_pause_menu_button(self.pause_menu_button, "В ГЛАВНОЕ МЕНЮ", (222, 196, 120))
-        sound_label = f"ЗВУК: {'ВКЛ' if self.sounds.enabled else 'ВЫКЛ'}"
-        sound_accent = (120, 184, 238) if self.sounds.enabled else (150, 140, 128)
-        self._draw_pause_menu_button(self.pause_sound_button, sound_label, sound_accent)
+        self._draw_pause_menu_button(self.pause_settings_button, "НАСТРОЙКИ", (164, 190, 142))
 
     def _draw_pause_menu_button(
         self,
@@ -1736,7 +1965,7 @@ class Game:
         alpha = 135 + min(55, int(self.game_over_timer * 90))
         overlay.fill((18, 8, 9, min(215, alpha)))
         self.canvas.blit(overlay, (0, 0))
-        panel = pygame.Rect(152, 55, 336, 255)
+        panel = pygame.Rect(132, 55, 376, 255)
         self._draw_panel(panel, fill=(20, 20, 18), border=(119, 74, 64), alpha=236)
         self._text(
             "ТЫ НЕ ВЫЖИЛ",
@@ -1765,10 +1994,12 @@ class Game:
             y = 172 + i * 24
             self._text(label, self.fonts.small, (149, 159, 137), (panel.x + 50, y))
             self._text(value, self.fonts.medium, (230, 221, 190), (panel.right - 50, y - 2), "topright")
-        if self.game_over_timer > 0.7:
-            pulse = (233, 201, 105) if int(self.elapsed * 2.4) % 2 == 0 else (190, 176, 136)
-            self._text("R / ENTER — ЕЩЁ РАЗ", self.fonts.medium, pulse, (S.VIEW_W / 2, 279), "midtop")
-        self._text("ESC — В МЕНЮ", self.fonts.tiny, (152, 158, 139), (S.VIEW_W / 2, 302), "midtop")
+        self._draw_pause_menu_button(self.game_over_retry_button, "ЕЩЁ РАЗ", S.UI_GREEN)
+        self._draw_pause_menu_button(
+            self.game_over_menu_button,
+            "В ГЛАВНОЕ МЕНЮ",
+            (222, 196, 120),
+        )
 
     def _draw_victory(self) -> None:
         overlay = pygame.Surface((S.VIEW_W, S.VIEW_H), pygame.SRCALPHA)
@@ -1806,21 +2037,20 @@ class Game:
             self._text(label, self.fonts.small, (149, 165, 137), (panel.x + 50, y))
             self._text(value, self.fonts.medium, (232, 226, 194), (panel.right - 50, y - 2), "topright")
 
-        if self.victory_timer > 0.35:
-            hover = self.victory_button.collidepoint(self.mouse_screen)
-            fill = (52, 96, 56) if hover else (28, 48, 32)
-            border = (170, 222, 132) if hover else (96, 136, 88)
-            pygame.draw.rect(self.canvas, fill, self.victory_button)
-            pygame.draw.rect(self.canvas, border, self.victory_button, 1)
-            self.canvas.fill(border, (self.victory_button.x + 3, self.victory_button.y, 6, 1))
-            self.canvas.fill(border, (self.victory_button.right - 9, self.victory_button.y, 6, 1))
-            self._text(
-                "ПЕРЕЙТИ В ГЛАВНОЕ МЕНЮ",
-                self.fonts.medium,
-                (240, 246, 214) if hover else (196, 212, 174),
-                self.victory_button.center,
-                "center",
-            )
+        hover = self.victory_button.collidepoint(self.mouse_screen)
+        fill = (52, 96, 56) if hover else (28, 48, 32)
+        border = (170, 222, 132) if hover else (96, 136, 88)
+        pygame.draw.rect(self.canvas, fill, self.victory_button)
+        pygame.draw.rect(self.canvas, border, self.victory_button, 1)
+        self.canvas.fill(border, (self.victory_button.x + 3, self.victory_button.y, 6, 1))
+        self.canvas.fill(border, (self.victory_button.right - 9, self.victory_button.y, 6, 1))
+        self._text(
+            "В ГЛАВНОЕ МЕНЮ",
+            self.fonts.medium,
+            (240, 246, 214) if hover else (196, 212, 174),
+            self.victory_button.center,
+            "center",
+        )
         self._text(
             "ESC / ENTER — В МЕНЮ",
             self.fonts.tiny,

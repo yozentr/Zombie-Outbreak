@@ -294,18 +294,17 @@ def _make_zombie_frame(kind: str, step: int) -> pygame.Surface:
         # Red bandana trailing behind.
         surf.fill((151, 51, 48), (int(c - 10), int(c - 1), 5, 2))
         surf.fill((181, 70, 61), (int(c - 12), int(c), 3, 1))
-        # Short throwing spear held forward in the lower hand.
-        shaft_start = int(c + 3 * scale)
-        tip_x = int(c + 12 * scale)
+        # Short, slender throwing spear held forward in the lower hand.
+        shaft_start = int(c + 4 * scale)
+        tip_x = int(c + 11 * scale)
         spear_y = arm_y + int(10 * scale)
-        pygame.draw.line(surf, outline, (shaft_start, spear_y), (tip_x, spear_y), 4)
+        pygame.draw.line(surf, outline, (shaft_start, spear_y), (tip_x, spear_y), 3)
         pygame.draw.line(
-            surf, (171, 120, 66), (shaft_start, spear_y), (tip_x - 1, spear_y), 2
+            surf, (171, 120, 66), (shaft_start, spear_y), (tip_x - 1, spear_y), 1
         )
-        surf.fill((214, 166, 98), (shaft_start + 2, spear_y - 1, max(2, tip_x - shaft_start - 3), 1))
-        surf.fill((78, 47, 34), (tip_x - 5, spear_y - 1, 2, 3))
-        surf.fill((192, 198, 196), (tip_x, spear_y - 2, 2, 5))
-        surf.fill((238, 241, 228), (tip_x + 1, spear_y - 1, 1, 3))
+        surf.fill((78, 47, 34), (tip_x - 4, spear_y, 1, 2))
+        surf.fill((192, 198, 196), (tip_x, spear_y - 1, 1, 3))
+        surf.fill((238, 241, 228), (tip_x, spear_y, 1, 1))
     if kind == "elite":
         # Sickly yellow pustules and glowing infection spots.
         surf.fill((238, 219, 96), (int(body_cx - 4), int(c - 2), 2, 2))

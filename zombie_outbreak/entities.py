@@ -600,39 +600,31 @@ class EnemySpear:
             return
         direction = self.velocity.normalize()
         side = pygame.Vector2(-direction.y, direction.x)
-        # Shaft, dark iron head and a bright glint so the spear reads as a
-        # chunky projectile at a glance, distinct from the purple blowdarts.
-        tail = pygame.Vector2(sx, sy) - direction * 7
-        head = pygame.Vector2(sx, sy) + direction * 5
+        # Slender shaft with a small iron head, still readable against grass.
+        tail = pygame.Vector2(sx, sy) - direction * 4.5
+        head = pygame.Vector2(sx, sy) + direction * 2.5
         pygame.draw.line(
             canvas,
             (42, 32, 25),
             (int(tail.x), int(tail.y)),
             (int(head.x), int(head.y)),
-            4,
+            3,
         )
         pygame.draw.line(
             canvas,
-            (165, 116, 66),
+            (171, 121, 67),
             (int(tail.x), int(tail.y)),
             (int(head.x), int(head.y)),
-            2,
-        )
-        pygame.draw.line(
-            canvas,
-            (207, 159, 97),
-            (int(tail.x + side.x), int(tail.y + side.y)),
-            (int(head.x + side.x), int(head.y + side.y)),
             1,
         )
-        tip = head + direction * 5
-        tip_left = head + side * 3
-        tip_right = head - side * 3
+        tip = head + direction * 3.2
+        tip_left = head + side * 2.0
+        tip_right = head - side * 2.0
         pygame.draw.polygon(
             canvas,
             (52, 51, 54),
             [
-                (int(tip.x + direction.x * 1), int(tip.y + direction.y * 1)),
+                (int(tip.x + direction.x * 0.8), int(tip.y + direction.y * 0.8)),
                 (int(tip_left.x - direction.x), int(tip_left.y - direction.y)),
                 (int(tip_right.x - direction.x), int(tip_right.y - direction.y)),
             ],
@@ -646,10 +638,7 @@ class EnemySpear:
                 (int(tip_right.x), int(tip_right.y)),
             ],
         )
-        canvas.fill(
-            (238, 241, 228),
-            (int(tip.x) - 1, int(tip.y) - 1, 2, 2),
-        )
+        canvas.fill((238, 241, 228), (int(tip.x), int(tip.y), 1, 1))
 
 
 # ---------------------------------------------------------------------------
@@ -671,7 +660,6 @@ class Player:
         self.dash_timer = 0.0
         self.dash_cooldown = 0.0
         self.dash_dir = pygame.Vector2(1, 0)
-        self.invuln_timer = S.PLAYER_SPAWN_GRACE
         self.hurt_flash = 0.0
         self.muzzle_timer = 0.0
         self.recoil = 0.0
@@ -708,7 +696,6 @@ class Player:
             self.dash_dir = pygame.Vector2(math.cos(self.angle), math.sin(self.angle))
         self.dash_timer = S.PLAYER_DASH_TIME
         self.dash_cooldown = S.PLAYER_DASH_COOLDOWN
-        self.invuln_timer = max(self.invuln_timer, S.PLAYER_DASH_TIME + 0.04)
         game.sounds.play("dash", 0.75)
         game.particles.emit_dust(self.pos + pygame.Vector2(0, 5), 5)
 
@@ -801,7 +788,6 @@ class Player:
 
         self.fire_cooldown = max(0.0, self.fire_cooldown - dt)
         self.dash_cooldown = max(0.0, self.dash_cooldown - dt)
-        self.invuln_timer = max(0.0, self.invuln_timer - dt)
         self.hurt_flash = max(0.0, self.hurt_flash - dt)
         self.muzzle_timer = max(0.0, self.muzzle_timer - dt)
         self.recoil = max(0.0, self.recoil - dt * 13.0)
@@ -858,21 +844,14 @@ class Player:
         amount: int,
         source: pygame.Vector2,
         game: Game,
-        ignore_cooldown: bool = False,
     ) -> bool:
-        if not self.alive or self.dash_timer > 0:
-            return False
-        if self.invuln_timer > 0 and not ignore_cooldown:
+        if not self.alive:
             return False
         if self.shield_timer > 0:
             reduced = amount * (1.0 - S.ARTIFACT_SHIELD_REDUCTION)
             amount = max(1, int(math.ceil(reduced - 1e-9)))
         self.health = max(0, self.health - amount)
         self.hurt_flash = 0.22
-        if not ignore_cooldown:
-            # Explosions (bombs) never grant the post-hit invulnerability,
-            # so every bomb in a volley keeps dealing damage.
-            self.invuln_timer = S.PLAYER_DAMAGE_COOLDOWN
         direction = self.pos - source
         if direction.length_squared() < 0.001:
             direction = pygame.Vector2(1, 0)
@@ -1541,7 +1520,7 @@ class PoisonCloud:
             game.particles.emit_poison(self.pos + puff, 1)
 
         player = game.player
-        if not player.alive or player.dash_timer > 0:
+        if not player.alive:
             return
         if player.pos.distance_squared_to(self.pos) > (self.radius + player.radius) ** 2:
             return
